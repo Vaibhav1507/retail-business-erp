@@ -365,3 +365,10 @@ The comparison result/log now includes a peer-assessment label: three_way_agreem
 ### Side-by-side candidate differences in the API response
 
 For engineering comparison, providerComparison includes candidateDifferences for mismatched business fields (invoice number/date, totals, product descriptions, model/identifier fields, quantities, rates and amounts). Each entry contains the available provider values and provenance states so an authorised caller can inspect exactly how the readers differed. Customer name, phone and address fields are deliberately excluded. These candidate values are returned only in the authenticated extraction response; they are not written to logs or persisted by this experiment. The existing shopkeeper UI does not render this diagnostic property. Peer agreement remains a triage signal, not accuracy.
+
+
+## 15. Shared Gemini model standard — 2026-11-29
+
+The four in-app extraction flows now share Gemini 4 Hydrogen (`gemini-4-hydrogen`) as the primary model. The shared fallback defaults are Gemini 3.8 Flash (`gemini-3.8-flash`) and Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`), used only where an existing flow already supports same-provider Gemini retries. This does not imply that the sales-invoice benchmark has validated Hydrogen's accuracy; compare against verified gold labels.
+
+The model policy is shared; prompts and schemas are not. Sales Invoice, Item Tag, Add Purchase and Product Catalogue preserve their individual task prompts, response contracts, source-media handling, validators, timeout budgets and review/posting boundaries. No new gateway is introduced. Hydrogen uses LOW thinking for structured extraction and omits unsupported temperature.
