@@ -19,10 +19,77 @@
 
 **Exit status: CLOSED by owner acceptance of the above limitations.** Phase 2 is authorised to begin. Phase 2 must preserve these caveats: use the 11 existing images; do not invent verified labels or accuracy scores; compare image-input variants on identical samples; report engineering/latency/resource outcomes where ground truth is unavailable. Full-page context must always accompany header, product-table and footer/totals crops. Keep prompt/schema, model/effort, validation, UI, provider order/fallback, accounting and posting unchanged.
 
+
+## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
+
+**Working branch:** `feature/phase2-sales-invoice-image-preparation`  
+**Implementation status:** source changes staged; CI and controlled provider benchmark pending  
+**Merge/deployment status:** not merged; not deployed
+
+### Scope delivered in source
+
+- Added `SalesInvoiceImagePreparation` as a transient preprocessing stage in the sales-invoice capture path.
+- Raster uploads are decoded, EXIF-oriented and re-encoded losslessly as PNG derivatives. The source byte array is not modified.
+- PDF uploads retain their original PDF document input and additionally render each page through the existing `PdfPageReader` at its current 200 DPI setting.
+- Every prepared page contains a full-page image and three broad, overlapping, full-width regions:
+  - Header: 0–40% of page height.
+  - Product table: 18–90%.
+  - Footer/totals: 62–100%.
+- The overlaps are intentionally generous and are not template-specific boundaries. The full page remains in every prepared variant so wrapped rows or fields near crop edges can be recovered from context.
+- A stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge.
+- The same prepared image set is built once per upload and shared with enabled readers. Existing provider selection order remains Haiku → Gemini → Groq; shadow readers remain feature-flagged.
+- The preparation result exposes deterministic selectors for original-only, full-page-only, full+header, full+table, full+footer, and full+all-regions benchmark variants.
+
+### Safety and processing decisions
+
+- Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
+- No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. Prepared images are bounded to 7.5 MB each and 24 MiB total; PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
+- No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
+
+### Benchmark and evidence status
+
+| Input condition | Deterministic variant selector | Provider benchmark |
+|---|---|---|
+| Original only | Implemented | Not run |
+| Full page only | Implemented | Not run |
+| Full page + header | Implemented | Not run |
+| Full page + product table | Implemented | Not run |
+| Full page + footer/totals | Implemented | Not run |
+| Full page + all three regions | Implemented | Not run |
+
+The selectors make same-sample comparisons reproducible, but no live provider comparison has been executed in this change. The Phase 1 cohort still has zero independently verified labels, so no exact-match accuracy, row-completeness improvement or silent-error reduction can be claimed. No new paid provider calls were made. A controlled benchmark should be separately authorised and should report request size, derived bytes, preparation time, provider latency, token usage/cost and any field/row outcomes that can be adjudicated; keep unverified readings explicitly marked as such.
+
+### Changed files
+
+- `src/Rbos.Api/Application/SalesInvoiceImagePreparation.cs` — image decode, EXIF orientation, page/region derivatives, safety bounds, fallback and deterministic benchmark variant selection.
+- `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs` — one-time preparation and shared prepared inputs to the existing providers; privacy-safe preparation telemetry.
+- `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared raster image blocks while preserving the original PDF document block for PDFs.
+- `src/Rbos.Api/Application/GroqVisionClient.cs` — bounded paired full-page/region-overview batching for the configured three-image limit.
+- `src/Rbos.Api/Rbos.Api.csproj` — ImageSharp dependency for cross-platform image decode, orientation and lossless crop encoding.
+- `tests/Rbos.UnitTests/SalesInvoiceImagePreparationTests.cs` — region geometry, variants, fallback and cancellation tests.
+- `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs` — verifies full-page and supplemental crop blocks are sent without resending the raster original.
+
+### Validation status
+
+- Source-level integration and handover updates are staged on the feature branch.
+- CI has not yet been run for this branch at the time of this update.
+- Provider benchmark has not been run; no paid model calls were made.
+- Merge, deployment and production validation have not occurred.
+
+### Phase 3 handover instructions
+
+1. First complete Phase 2 CI and inspect any build/test findings. Fix them before running the provider benchmark.
+2. Keep the exact S01–S11 sample set and the existing original-only baseline. Do not treat the draft label CSV as ground truth; obtain independent adjudication before calculating accuracy.
+3. Compare the six input conditions above on identical samples, one input variable at a time. Include the preprocessing-only comparison only where a safe, justified transform is implemented and its output can be inspected; do not add deskew or tonal transforms merely to fill a benchmark cell.
+4. Report field presence separately from exact-match correctness, physical row count/completeness, duplicate or omitted rows, silent value shifts, latency, request/derivative bytes, tokens and cost. Keep provider timeouts separate from extraction quality.
+5. Do not change prompt/schema, Haiku model/effort, validation, retry/provider order, UI, accounting or posting in Phase 3 until the specific optimisation is isolated and reviewed. No production configuration, merge or deployment is authorised by this handover.
+
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
-**Status:** Phase 1 in progress — instrumentation merged and 11-image Haiku-only pilot executed; timeout diagnosis, independent gold-label review, secure replay controls and exit review remain open  
+**Status:** Phase 1 closed by owner acceptance; Phase 2 image-preparation implementation staged on a feature branch, pending CI and controlled benchmark  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
