@@ -70,9 +70,10 @@ public sealed class AnthropicHaikuClient(
         if (mime is not ("image/jpeg" or "image/png" or "image/webp" or "application/pdf"))
             throw new ArgumentOutOfRangeException(nameof(mime), "Unsupported Anthropic vision media type.");
 
-        var base64Document = Convert.ToBase64String(originalDocument);
+        var includeOriginalDocument = preparedImages is not { Count: > 0 } || mime == "application/pdf";
+        var base64Document = includeOriginalDocument ? Convert.ToBase64String(originalDocument) : "";
         var base64DocumentBytes = Encoding.UTF8.GetByteCount(base64Document);
-        if (mime.StartsWith("image/", StringComparison.Ordinal) &&
+        if (includeOriginalDocument && mime.StartsWith("image/", StringComparison.Ordinal) &&
             base64DocumentBytes > MaxBase64ImageBytes)
         {
             logger.LogWarning(
