@@ -1,0 +1,61 @@
+using Rbos.Api.Application;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+
+namespace Rbos.UnitTests;
+
+public sealed class SalesInvoiceImagePreparationTests
+{
+    [Fact]
+    public void Prepare_RasterImage_EmitsFullPageAndThreeOverlappingRegions()
+    {
+        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var source = new MemoryStream();
+        image.SaveAsPng(source);
+
+        var result = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+
+        Assert.False(result.UsedFallback);
+        Assert.Equal("prepared", result.Outcome);
+        Assert.Equal(1, result.SourcePageCount);
+        Assert.Equal(4, result.Images.Count);
+        Assert.Equal(new[] { "full_page", "header", "product_table", "footer_totals" },
+            result.Images.Select(item => item.Region));
+        Assert.All(result.Images, item => Assert.Equal("image/png", item.MimeType));
+        Assert.Equal((120, 200), (result.Images[0].Width, result.Images[0].Height));
+        Assert.Equal((120, 80), (result.Images[1].Width, result.Images[1].Height));
+        Assert.Equal((120, 144), (result.Images[2].Width, result.Images[2].Height));
+        Assert.Equal((120, 76), (result.Images[3].Width, result.Images[3].Height));
+        Assert.Equal(result.Images.Sum(item => (long)item.Bytes.Length), result.OutputBytes);
+    }
+
+    [Fact]
+    public void Prepare_UnsupportedInput_UsesSafeFallback()
+    {
+        var result = SalesInvoiceImagePreparation.Prepare("text/plain", [1, 2, 3]);
+
+        Assert.True(result.UsedFallback);
+        Assert.Empty(result.Images);
+        Assert.Equal("unsupported_media_type", result.Outcome);
+    }
+
+    [Fact]
+    public void Prepare_InvalidRaster_UsesSafeFallbackInsteadOfThrowing()
+    {
+        var result = SalesInvoiceImagePreparation.Prepare("image/jpeg", [1, 2, 3]);
+
+        Assert.True(result.UsedFallback);
+        Assert.Empty(result.Images);
+        Assert.StartsWith("preparation_failed_", result.Outcome);
+    }
+
+    [Fact]
+    public void Prepare_HonoursCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            SalesInvoiceImagePreparation.Prepare("image/png", [1, 2, 3], cancellation.Token));
+    }
+}
