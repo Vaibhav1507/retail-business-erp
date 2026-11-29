@@ -359,3 +359,14 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 - Local dataset tests: 4 passed, 0 failed. The actual encrypted 11-image bundle was decrypted and verified locally; all 11 are WebP. No image content or key is emitted by test output.
 - GitHub Actions has not been triggered. The owner will run the workflow. GitHub only exposes workflow_dispatch workflows that exist on the default branch, so PR #131 must be merged before manual dispatch.
 - The 11-image pilot remains development-only, labels remain provisional, and there is no accuracy baseline or valid holdout. Phase 1 remains in progress; Phase 2 remains gated.
+
+## Latest CI follow-up — 2026-11-29
+
+- PR #131 remains open and in draft; no merge or deployment has been performed. Current feature branch head: `9bb558bb9079af3761daf988ecd5f8d21e0b6276`.
+- The first dataset-code CI run (#46228477524) failed only because the validator error text said “11 JPEGs” while the test expected the format-neutral “11 images”. The archive itself decrypted and validated in the first two tests; the failure was an assertion-message mismatch, not a cryptographic or image-validation failure.
+- Corrected the validator message to be format-neutral in commit `9bb558bb9079af3761daf988ecd5f8d21e0b6276`.
+- Follow-up dataset integrity PR run #46228724701 completed successfully: dataset unit tests passed and the tracked-plaintext guard passed. The decrypt-and-verify job was skipped because this was a pull-request event; the manual `workflow_dispatch` job has not yet been run.
+- The regular RBOS CI run #46228724710 is still in progress at this checkpoint. Frontend job passed; backend and PostgreSQL integration jobs are still running. Do not report full CI as green until both finish successfully.
+- The GitHub Actions secret is reported by the owner as configured; secret values cannot be read back. After PR #131 is merged to make the workflow available on the default branch, the owner must run “Handwritten sales-bill dataset integrity” manually with `verify_encrypted_dataset=true`. That verifies the actual repository ciphertext with the configured secret on an ephemeral runner.
+- This integrity workflow performs no model/API calls, uploads no artifacts and does not produce an accuracy baseline.
+- Phase 1 remains incomplete: the 11-image pilot labels are provisional; a second human review/adjudication, larger 50–100 corpus (when available), approved secure raw-response replay store/retention, complete per-provider attempt correlation and an approved Haiku-primary/fallback baseline remain outstanding. Phase 2 remains gated.
