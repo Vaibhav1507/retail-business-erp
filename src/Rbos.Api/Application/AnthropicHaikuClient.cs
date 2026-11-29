@@ -60,7 +60,8 @@ public sealed class AnthropicHaikuClient(
         byte[] originalDocument,
         JsonObject responseSchema,
         string extractionPrompt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages = null)
     {
         var apiKey = ConfiguredApiKey;
         if (string.IsNullOrWhiteSpace(apiKey)) return null;
@@ -82,21 +83,53 @@ public sealed class AnthropicHaikuClient(
                 "The encoded image exceeds Anthropic's direct Messages API per-image limit.");
         }
 
-        var source = new JsonObject
+        var content = new JsonArray();
+        if (preparedImages is { Count: > 0 })
         {
-            ["type"] = "base64",
-            ["media_type"] = mime,
-            ["data"] = base64Document
-        };
-        var sourceBlock = mime == "application/pdf"
-            ? new JsonObject { ["type"] = "document", ["source"] = source }
-            : new JsonObject { ["type"] = "image", ["source"] = source };
+            // A PDF remains available as its original document context. Raster uploads use
+            // the EXIF-oriented lossless full-page derivative as the first visual input.
+            if (mime == "application/pdf")
+            {
+                content.Add(new JsonObject
+                {
+                    ["type"] = "document",
+                    ["source"] = new JsonObject
+                    {
+                        ["type"] = "base64",
+                        ["media_type"] = mime,
+                        ["data"] = base64Document
+                    }
+                });
+            }
 
-        var content = new JsonArray
+            foreach (var image in preparedImages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                content.Add(new JsonObject
+                {
+                    ["type"] = "image",
+                    ["source"] = new JsonObject
+                    {
+                        ["type"] = "base64",
+                        ["media_type"] = image.MimeType,
+                        ["data"] = Convert.ToBase64String(image.Bytes)
+                    }
+                });
+            }
+        }
+        else
         {
-            sourceBlock,
-            new JsonObject { ["type"] = "text", ["text"] = extractionPrompt }
-        };
+            var source = new JsonObject
+            {
+                ["type"] = "base64",
+                ["media_type"] = mime,
+                ["data"] = base64Document
+            };
+            content.Add(mime == "application/pdf"
+                ? new JsonObject { ["type"] = "document", ["source"] = source }
+                : new JsonObject { ["type"] = "image", ["source"] = source });
+        }
+        content.Add(new JsonObject { ["type"] = "text", ["text"] = extractionPrompt });
         var body = new JsonObject
         {
             ["model"] = Model,
