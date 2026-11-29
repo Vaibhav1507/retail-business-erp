@@ -118,7 +118,7 @@ def main() -> None:
     rows = decrypt_to_directory(args.encrypted, args.output, key)
     print("Verified 11 encrypted benchmark images (no image content emitted).")
     for row in rows:
-        print(f'{row["sample_id"]}: {row["width"]}x{row["height"]}, {row["bytes"]} bytes')
+        print(f'{row["sample_id"]}: {row["format"]} {row["width"]}x{row["height"]}, {row["bytes"]} bytes')
 
 if __name__ == "__main__":
     main()
