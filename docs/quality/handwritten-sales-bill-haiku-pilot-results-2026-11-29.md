@@ -128,3 +128,17 @@ S10/S11 have a repeatable pre-response-header timeout under the current network/
 - Actions run [#46233622788](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233622788): DNS 3.70 ms, TCP 1.81 ms, TLS 4.89 ms, `HEAD /` response in 62.22 ms. A synthetic 120,117-byte `POST /v1/messages` using a deliberately invalid placeholder key received `400 Bad Request` in 3.28 ms. No real API key, customer invoice content or model inference was used. Focused Anthropic client tests: 9 passed.
 - These no-cost checks make general runner DNS/TCP/TLS connectivity and generic HTTP POST transport unlikely explanations for the 12-second S10/S11 failures. They do not reproduce the valid authenticated image request, so they cannot attribute the remaining delay to image-specific parsing/upload, an intermediary or Anthropic model queue/inference.
 - No additional Haiku/Gemini/Groq model calls were made in these no-cost runs. General `rbos-ci` was not triggered.
+
+
+## First-pass source-label review and deterministic tests — 2026-11-29
+
+The original S01–S11 photos have been reconciled to the encrypted sample IDs by source byte length/dimensions and visually reviewed at full resolution. See [source mapping and review notes](./handwritten-sales-bill-source-mapping-and-review-notes-2026-11-29.md) and [first-pass field/row label CSV](./handwritten-sales-bill-first-pass-label-review-2026-11-29.csv). The CSV has 203 entries: 80 pending, 81 uncertain and 42 not-present. No label has been marked verified; no second reviewer/adjudicator has signed off. Descriptions and identifiers that cannot be read accurately are left blank and marked uncertain, rather than guessed.
+
+Readable first-pass document-level observations include S01-S09 invoice numbers 459, 450, 451, 452, 453, 454, 455, 456, 457 and totals ₹17,500, ₹11,000, ₹7,500, ₹17,400, ₹15,800, ₹17,500, ₹23,000, ₹15,800, ₹12,800 respectively. Their dates look like 6/11/2026 except S04/S05 (5/11/2026); S03's year/date remains uncertain. S07 has two visible rows. S10 has invoice 468 and printed TOTAL ₹10,020, distinct from the ₹10,000 signatory-area note. S11 shows a printed total ₹5,000 and ten visible row entries, but its invoice header/date and row boundaries need confirmation.
+
+Focused mocked regression evidence:
+- [Run #46234365741](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46234365741): second Haiku attempt timeout → enabled Gemini fallback contract test passed 1/1.
+- [Run #46234508422](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46234508422): combined focused suite passed 10/10 (nine AnthropicHaikuClientTests plus the timeout/fallback contract regression) after the final code cleanup.
+- These tests involve mocked handlers only. No provider calls were made. General `rbos-ci` was not run.
+
+**Phase 1 decision remains open:** the operational Haiku baseline, timeout investigation and focused tests are now evidenced, but the 203-entry source transcription draft still requires independent human adjudication; no exact-match accuracy is yet reportable. Secure raw-response replay is not implemented and the required retention/deletion decision remains open. The approved 11-image pilot is not a statistically representative benchmark or untouched holdout. Do not begin Phase 2 until these closure decisions are recorded.
