@@ -62,6 +62,10 @@ public sealed class AnthropicHaikuClientTests
         Assert.Equal("A-001", result!.Extraction["invoiceNumber"]!.GetValue<string>());
         Assert.Equal(321, result.InputTokens);
         Assert.Equal(45, result.OutputTokens);
+        Assert.Equal("end_turn", result.StopReason);
+        Assert.Equal(4, result.InputBytes);
+        Assert.Equal(8, result.Base64DocumentBytes);
+        Assert.True(result.RequestBodyBytes > result.Base64DocumentBytes);
     }
 
     [Fact]
