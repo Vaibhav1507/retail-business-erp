@@ -1,11 +1,11 @@
 # Handwritten sales invoice — parallel vision implementation handover
 
-**Status:** Implementation in progress; exact-head CI and provider smoke tests pending  
+**Status:** Shared Gemini model standardisation implemented on PR #126; latest full CI running; synthetic Hydrogen smoke pending  
 **Scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice  
-**Branch:** feat/sales-invoice-parallel-vision-benchmark  
-**Base commit:** 7e919305097437911d6e3fc8c3644aaa5272087d  
-**PR:** Not created yet  
-**Last updated:** 2026-11-28
+**Branch:** feat/sales-invoice-parallel-vision-clean  
+**Base commit:** 2d4a6a49a97571df369b26b5a5bb6ec32f6ad68c (current main after PR #125)  
+**PR:** [#126 — shared Gemini model standardisation](https://github.com/Vaibhav1507/retail-business-erp/pull/126) (Draft)  
+**Last updated:** 2026-11-29
 
 This is the continuation record for the parallel vision experiment. Update it after each meaningful code, test, documentation, CI, provider-smoke or configuration step. A new chat should read this file first, then the linked design, benchmark and Billing & Sales handoff before continuing.
 
