@@ -14,6 +14,16 @@ public sealed record SalesInvoicePreparedImage(
     int Width,
     int Height);
 
+public enum SalesInvoiceImageVariant
+{
+    OriginalOnly,
+    FullPageOnly,
+    FullPageAndHeader,
+    FullPageAndProductTable,
+    FullPageAndFooterTotals,
+    FullPageAndAllRegions
+}
+
 public sealed record SalesInvoiceImagePreparationResult(
     IReadOnlyList<SalesInvoicePreparedImage> Images,
     int SourcePageCount,
@@ -36,6 +46,34 @@ public static class SalesInvoiceImagePreparation
     public const int MaxPreparedImageBytes = 7_500_000;
     public const long MaxPreparedPayloadBytes = 24 * 1024 * 1024;
     public const int MaxPreparedPages = 24;
+
+    /// <summary>
+    /// Selects deterministic image-input variants for same-sample benchmark runs.
+    /// OriginalOnly returns no derivatives; the caller must submit the untouched source.
+    /// Every other variant includes full-page context.
+    /// </summary>
+    public static IReadOnlyList<SalesInvoicePreparedImage> SelectVariant(
+        IReadOnlyList<SalesInvoicePreparedImage> images,
+        SalesInvoiceImageVariant variant)
+    {
+        if (variant == SalesInvoiceImageVariant.OriginalOnly)
+            return Array.Empty<SalesInvoicePreparedImage>();
+
+        var regions = variant switch
+        {
+            SalesInvoiceImageVariant.FullPageOnly => new[] { "full_page" },
+            SalesInvoiceImageVariant.FullPageAndHeader => new[] { "full_page", "header" },
+            SalesInvoiceImageVariant.FullPageAndProductTable => new[] { "full_page", "product_table" },
+            SalesInvoiceImageVariant.FullPageAndFooterTotals => new[] { "full_page", "footer_totals" },
+            SalesInvoiceImageVariant.FullPageAndAllRegions => new[] { "full_page", "header", "product_table", "footer_totals" },
+            _ => throw new ArgumentOutOfRangeException(nameof(variant))
+        };
+
+        return images.Where(image => regions.Contains(image.Region, StringComparer.Ordinal))
+            .OrderBy(image => image.PageNumber)
+            .ThenBy(image => Array.IndexOf(regions, image.Region))
+            .ToArray();
+    }
 
     public static SalesInvoiceImagePreparationResult Prepare(
         string mime,
