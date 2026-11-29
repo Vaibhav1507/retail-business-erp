@@ -120,3 +120,11 @@ This proves the client did not reach response headers within the 12-second attem
 ### Conclusion
 
 S10/S11 have a repeatable pre-response-header timeout under the current network/request path and 12-second attempt budget. Increasing timeouts or changing models is not yet justified. The next no-spend diagnostic should measure DNS resolution, TCP connect and TLS establishment on the GitHub runner (or another controlled runner) to narrow the pre-header interval. If those stages are fast, the remaining interval is request upload/intermediary/Anthropic response wait; obtain provider-side request tracing only if an Anthropic request ID becomes available. No additional paid model call is authorised by these results.
+
+
+## No-cost network and focused unit-test follow-up — 2026-11-29
+
+- Actions run [#46233527562](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233527562): DNS 42.15 ms, TCP 17.70 ms, TLS 21.16 ms, unauthenticated `HEAD /` response in 113.07 ms (`404 Not Found`). Focused Anthropic client tests: 9 passed.
+- Actions run [#46233622788](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233622788): DNS 3.70 ms, TCP 1.81 ms, TLS 4.89 ms, `HEAD /` response in 62.22 ms. A synthetic 120,117-byte `POST /v1/messages` using a deliberately invalid placeholder key received `400 Bad Request` in 3.28 ms. No real API key, customer invoice content or model inference was used. Focused Anthropic client tests: 9 passed.
+- These no-cost checks make general runner DNS/TCP/TLS connectivity and generic HTTP POST transport unlikely explanations for the 12-second S10/S11 failures. They do not reproduce the valid authenticated image request, so they cannot attribute the remaining delay to image-specific parsing/upload, an intermediary or Anthropic model queue/inference.
+- No additional Haiku/Gemini/Groq model calls were made in these no-cost runs. General `rbos-ci` was not triggered.
