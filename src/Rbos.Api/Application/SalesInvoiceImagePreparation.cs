@@ -31,6 +31,7 @@ public sealed record SalesInvoiceImagePreparationResult(
 public static class SalesInvoiceImagePreparation
 {
     public const int MaxDecodedDimension = 10000;
+    public const long MaxDecodedPixels = 12_000_000;
     public const int MinRegionDimension = 32;
     public const int MaxPreparedImageBytes = 7_500_000;
     public const long MaxPreparedPayloadBytes = 24 * 1024 * 1024;
@@ -67,6 +68,15 @@ public static class SalesInvoiceImagePreparation
             }
             else if (mime is "image/jpeg" or "image/png" or "image/webp")
             {
+                var dimensions = SalesInvoiceCaptureService.TryGetImageDimensions(mime, source);
+                if (dimensions is null ||
+                    dimensions.Value.Width < MinRegionDimension ||
+                    dimensions.Value.Height < MinRegionDimension ||
+                    dimensions.Value.Width > MaxDecodedDimension ||
+                    dimensions.Value.Height > MaxDecodedDimension ||
+                    (long)dimensions.Value.Width * dimensions.Value.Height > MaxDecodedPixels)
+                    return Fallback(timer, "image_dimensions_out_of_bounds");
+
                 using var image = Image.Load<Rgba32>(source);
                 image.Mutate(operation => operation.AutoOrient());
                 if (image.Width < MinRegionDimension || image.Height < MinRegionDimension ||
