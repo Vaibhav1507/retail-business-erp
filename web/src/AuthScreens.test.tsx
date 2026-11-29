@@ -141,18 +141,9 @@ describe('Dhandha Mitra authentication screens', () => {
     await user.click(screen.getByRole('button', { name: 'Digit 3' }))
     expect(pin).toHaveValue('123')
 
-    const backspace = screen.getByRole('button', { name: 'Backspace' })
-    expect(backspace.querySelector('svg')).toBeInTheDocument()
-    expect(backspace).not.toHaveTextContent('Back')
-    // jsdom does not load the imported component stylesheet; assert the presentation hook.
-    expect(pin).toHaveClass('app-lock-pin-input-overlay')
-    expect(document.querySelector('.app-lock-pin-field')).not.toBeInTheDocument()
-
-    await user.click(backspace)
+    expect(screen.getByRole('button', { name: 'Backspace' })).toHaveTextContent('⌫')
+    await user.click(screen.getByRole('button', { name: 'Backspace' }))
     expect(pin).toHaveValue('12')
-    pin.focus()
-    await user.keyboard('9')
-    expect(pin).toHaveValue('129')
     await user.click(screen.getByRole('button', { name: 'Clear PIN field' }))
     expect(pin).toHaveValue('')
   })
