@@ -3,9 +3,9 @@
 > **Current source of truth:** Section 20 and the [parallel vision implementation handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) supersede conflicting provider/OCR decisions in Sections 1–19. Earlier sections remain historical design rationale and implementation notes; do not use them to reactivate OCR or the sequential provider chain.
 
 
-**Status:** Current locked architecture; implementation in draft PR #125; no production rollout/configuration change  
-**Date:** 2026-11-28  
-**Repository main baseline:** `7e919305097437911d6e3fc8c3644aaa5272087d` at implementation start  
+**Status:** Current locked architecture; parallel vision PR #125 merged; shared Gemini model standardisation in draft PR #126; no production rollout/configuration change  
+**Date:** 2026-11-29  
+**Repository main baseline:** `2d4a6a49a97571df369b26b5a5bb6ec32f6ad68c` after PR #125 merged  
 **Production baseline:** Cloud Run revision `rbos-pilot-00165-qnv` and commit `2b981069...` are reported by the Lovable investigation; they have not been independently verified against live GCP in this work.  
 **Scope:** One already-issued handwritten customer sales bill imported inside Generate Invoice (`#/sell/bill`)  
 **API:** `POST /api/sales/invoice-image-extract` (preserve synchronous response semantics)  
@@ -711,3 +711,18 @@ The comparison result/log now includes a peer-assessment label: three_way_agreem
 ### Side-by-side candidate differences in the API response
 
 For engineering comparison, providerComparison includes candidateDifferences for mismatched business fields (invoice number/date, totals, product descriptions, model/identifier fields, quantities, rates and amounts). Each entry contains the available provider values and provenance states so an authorised caller can inspect exactly how the readers differed. Customer name, phone and address fields are deliberately excluded. These candidate values are returned only in the authenticated extraction response; they are not written to logs or persisted by this experiment. The existing shopkeeper UI does not render this diagnostic property. Peer agreement remains a triage signal, not accuracy.
+
+
+## 21. Shared Gemini model policy across RBOS extraction workflows — 2026-11-29
+
+The sales-invoice Gemini shadow uses the same application-wide Gemini primary as the other three visual extraction workflows: `Gemini:Model`, default `gemini-4-hydrogen`. Where an existing flow supports same-provider retries, the shared fallback defaults are `gemini-3.8-flash` and `gemini-3.5-flash-lite`.
+
+This does not change the sales-invoice reader priority: Claude Haiku 5.5 remains primary; Gemini is the concurrent shadow and first review-required backup; optional Groq remains later fallback. The sales-invoice Gemini shadow reads the shared primary model only.
+
+The four extraction processes deliberately keep separate prompts and schemas:
+- Sales Invoice: handwritten customer sales-bill prompt/schema.
+- Item Tag: product-label prompt/schema with barcode/serial/IMEI identity handling.
+- Add Purchase: supplier-invoice prompt/schema and multi-page purchase-line handling.
+- Product Catalogue: catalogue/table/PDF prompt/schema via existing ProductFileReader and AiGateway.
+
+No new generic prompt, shared schema, gateway, provider or credential is introduced. Existing direct calls remain direct and Product Catalogue remains on its existing AiGateway path. Hydrogen structured requests use LOW thinking and omit unsupported temperature. This is an inference configuration choice, not a measured accuracy claim. Refer to the [parallel vision handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) for the implementation and validation ledger.

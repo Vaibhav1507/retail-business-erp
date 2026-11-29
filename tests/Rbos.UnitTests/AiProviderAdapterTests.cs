@@ -78,7 +78,7 @@ public sealed class AiProviderAdapterTests
         };
 
         var response = await adapter.ExecuteAsync(request,
-            Credential(AiProviderKind.Gemini, "gemini-secret"), "gemini-test-model", CancellationToken.None);
+            Credential(AiProviderKind.Gemini, "gemini-secret"), VisionProviderFallback.DefaultGeminiModel, CancellationToken.None);
 
         Assert.NotNull(response.StructuredContent);
         var body = JsonNode.Parse(capturedPayload!)!;
@@ -86,6 +86,8 @@ public sealed class AiProviderAdapterTests
         Assert.Equal(imageBytes, Convert.FromBase64String(encoded!));
         Assert.Equal("image/png", body["contents"]?[0]?["parts"]?[0]?["inline_data"]?["mime_type"]?.GetValue<string>());
         Assert.Equal("OBJECT", body["generationConfig"]?["responseSchema"]?["type"]?.GetValue<string>());
+        Assert.Equal("LOW", body["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>());
+        Assert.Null(body["generationConfig"]?["temperature"]);
     }
 
     [Fact]

@@ -320,15 +320,17 @@ public sealed class ItemTagCaptureService(
             new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = mime, ["data"] = Convert.ToBase64String(bytes) } },
             new JsonObject { ["text"] = BuildPrompt(ocrText) }
         };
+        var generationConfig = new JsonObject
+        {
+            ["responseMimeType"] = "application/json",
+            ["responseSchema"] = Schema()
+        };
+        VisionProviderFallback.ApplyStructuredGenerationSettings(generationConfig, model);
+
         var body = new JsonObject
         {
             ["contents"] = new JsonArray(new JsonObject { ["parts"] = parts }),
-            ["generationConfig"] = new JsonObject
-            {
-                ["responseMimeType"] = "application/json",
-                ["responseSchema"] = Schema(),
-                ["temperature"] = 0
-            }
+            ["generationConfig"] = generationConfig
         };
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");

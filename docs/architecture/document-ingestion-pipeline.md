@@ -295,3 +295,16 @@ No schema migration, new provider, credential/configuration change, AI Gateway c
 The historical sales extraction baseline in Section 1.1 predates the merged handwritten invoice V2 implementation and the subsequent parallel-vision experiment. For the current sales route, use [the V2 design](../ux/handwritten-sales-invoice-extraction-v2-design.md) and [parallel vision handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) as the current source of truth.
 
 The approved temporary experiment runs Haiku 5.5, Gemini 4 Hydrogen and Groq Qwen 3.8 27B in parallel on the same original source. Haiku remains primary; Gemini and Groq are independent shadow readers and review-required fallbacks. One concise versioned prompt is used per provider. Cloud Vision/Tesseract are not part of the active sales-invoice extraction path during this experiment. The existing Generate Invoice review and normal sale-posting boundary remain unchanged.
+
+
+## 9. Shared Gemini model policy across existing extraction flows — 2026-11-29
+
+The four existing visual extraction workflows share a central Gemini model setting: Hydrogen (`gemini-4-hydrogen`) as primary, Flash (`gemini-3.8-flash`) as the first same-provider fallback, and Flash Lite (`gemini-3.5-flash-lite`) as the last-resort model where the existing workflow supports Gemini retries.
+
+This is model-policy centralisation only. Each workflow retains its own prompt, structured output schema, media preparation, parsing/validation, timeout budget and business/review behaviour:
+- Handwritten Sales Invoice: dedicated customer sales-bill contract; Haiku remains primary and Gemini is a parallel shadow/first backup.
+- Item Tag: dedicated product-label contract and barcode/serial/IMEI identity handling.
+- Add Purchase: dedicated supplier-invoice contract and purchase line extraction.
+- Product Catalogue: dedicated catalogue/table/PDF contract through its existing ProductFileReader and AiGateway.
+
+No new gateway or provider is introduced. Item Tag, Add Purchase and Sales Invoice remain on their existing direct-provider paths; Product Catalogue remains on its existing AiGateway path. Voice Intent remains outside this extraction policy. Hydrogen structured-output requests use LOW thinking and omit unsupported temperature. Model agreement or successful JSON parsing is not an accuracy claim; gold labels remain the evaluation basis.

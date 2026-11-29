@@ -287,6 +287,47 @@ public sealed class AiGatewayTests
     }
 
     [Fact]
+    public async Task CatalogueExtraction_UsesTheSharedGeminiModelChain()
+    {
+        var config = Config(
+            ("AiGateway:Enabled", "true"),
+            ("AiGateway:Features:CatalogueExtraction:Enabled", "true"),
+            ("AiGateway:Providers:Gemini:Enabled", "true"),
+            ("AiGateway:LegacyGeminiBillingMode", "Free"),
+            ("Gemini:ApiKey", "gemini-test-secret"),
+            ("Gemini:ProjectId", "gemini-test-project"),
+            ("Gemini:Model", "shared-primary"),
+            ("Gemini:FallbackModel", "shared-fallback"),
+            ("Gemini:LastResortModel", "shared-last-resort"),
+            ("Gemini:CatalogueModel", "legacy-catalogue-model"));
+        var pool = new AiGatewayCredentialPool(config);
+        var attemptedModels = new List<string>();
+        var adapter = new FakeAdapter(AiProviderKind.Gemini, (_, _, model, _) =>
+        {
+            attemptedModels.Add(model);
+            if (attemptedModels.Count == 1)
+                throw new AiProviderException(AiFailureCategory.ProviderUnavailable, "temporary outage", HttpStatusCode.ServiceUnavailable);
+            return Task.FromResult(new AiProviderResponse(
+                new JsonObject { ["products"] = new JsonArray() }, null, 1, 1));
+        });
+        var gateway = new AiGateway(config, pool, [adapter], new FakeLedger(allowed: true),
+            new HttpContextAccessor(), NullLogger<AiGateway>.Instance);
+        var request = Request(AiProviderKind.Gemini) with
+        {
+            Feature = "CatalogueExtraction",
+            Task = AiTaskKind.StructuredExtraction,
+            ResponseSchema = new JsonObject { ["type"] = "OBJECT" },
+            MaxAttemptsPerProvider = 1
+        };
+
+        var response = await gateway.ExecuteAsync(request, CancellationToken.None);
+
+        Assert.NotNull(response);
+        Assert.Equal("shared-fallback", response.Model);
+        Assert.Equal(new[] { "shared-primary", "shared-fallback" }, attemptedModels);
+    }
+
+    [Fact]
     public async Task Gateway_ContentSafetyRefusalDoesNotFallThroughToAnotherProvider()
     {
         var config = LegacyGeminiAndGroqConfig();

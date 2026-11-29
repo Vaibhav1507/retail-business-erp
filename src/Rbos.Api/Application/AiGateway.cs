@@ -264,23 +264,20 @@ public sealed class AiGateway(
 
     private IReadOnlyList<string> ResolveModels(AiGatewayRequest request, AiProviderKind provider)
     {
+        // Catalogue extraction is part of the app-wide Gemini standard. Voice intent
+        // remains separately configured; all other explicit request model lists remain intact.
+        if (provider == AiProviderKind.Gemini && request.Feature == "CatalogueExtraction")
+            return VisionProviderFallback.GeminiModels(configuration);
+
         if (request.Models.TryGetValue(provider, out var configured) && configured.Count > 0)
             return configured.Distinct(StringComparer.OrdinalIgnoreCase).Take(5).ToArray();
 
         if (provider == AiProviderKind.Gemini)
         {
-            var primary = request.Feature == "VoiceIntent"
-                ? configuration["Gemini:VoiceIntentModel"] ?? "gemini-3.5-flash"
-                : configuration["Gemini:Model"] ?? "gemini-3.5-flash";
-            var values = new List<string> { primary };
-            if (request.Feature == "InvoiceExtraction")
-            {
-                values.Add(configuration["Gemini:FallbackModel"] ?? "gemini-flash-latest");
-                values.Add(configuration["Gemini:LastResortModel"] ?? "gemini-2.5-flash-lite");
-            }
-            else if (request.Feature == "CatalogueExtraction")
-                values.Add(configuration["Gemini:FallbackModel"] ?? "gemini-flash-latest");
-            return values.Distinct(StringComparer.OrdinalIgnoreCase).Take(5).ToArray();
+            if (request.Feature == "VoiceIntent")
+                return [configuration["Gemini:VoiceIntentModel"] ?? "gemini-3.5-flash"];
+
+            return VisionProviderFallback.GeminiModels(configuration);
         }
 
         var groqModel = request.Task == AiTaskKind.AudioTranscription

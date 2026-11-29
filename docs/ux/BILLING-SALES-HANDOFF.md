@@ -453,3 +453,18 @@ The comparison result/log now includes a peer-assessment label: three_way_agreem
 ### Side-by-side candidate differences in the API response
 
 For engineering comparison, providerComparison includes candidateDifferences for mismatched business fields (invoice number/date, totals, product descriptions, model/identifier fields, quantities, rates and amounts). Each entry contains the available provider values and provenance states so an authorised caller can inspect exactly how the readers differed. Customer name, phone and address fields are deliberately excluded. These candidate values are returned only in the authenticated extraction response; they are not written to logs or persisted by this experiment. The existing shopkeeper UI does not render this diagnostic property. Peer agreement remains a triage signal, not accuracy.
+
+
+## Shared Gemini extraction model policy — 2026-11-29
+
+All four visual extraction flows now use the same Gemini primary (`Gemini:Model=gemini-4-hydrogen`) and the same configured fallback defaults (`gemini-3.8-flash`, then `gemini-3.5-flash-lite`) where that flow has Gemini retry attempts. This replaces older notes that described separate per-feature Gemini defaults.
+
+The extraction contracts remain distinct:
+- Handwritten Sales Invoice retains its own sales-bill prompt/schema and Haiku-primary, parallel-Gemini-shadow design.
+- Item Tag retains its own product-label prompt/schema and identifier/barcode rules.
+- Add Purchase retains its own supplier-invoice prompt/schema and multi-page/purchase-draft handling.
+- Product Catalogue retains its own catalogue/table/PDF prompt/schema through the existing ProductFileReader and AiGateway path.
+
+No generic prompt or schema is introduced. Direct Gemini integrations remain direct; Product Catalogue remains on its existing gateway path. Hydrogen uses LOW thinking and omits unsupported temperature; Flash fallbacks retain deterministic temperature. The shared setting does not establish an accuracy improvement; gold-label evaluation remains separate.
+
+The updated implementation is on the Gemini standardisation branch rebased from current main. Full CI and a synthetic/redacted live Hydrogen smoke remain required before merge/deployment. No production configuration or secrets have been changed.

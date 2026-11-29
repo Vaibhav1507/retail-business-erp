@@ -23,7 +23,7 @@ public sealed class SalesInvoiceCaptureService(
     ILogger<SalesInvoiceCaptureService> log)
 {
     public const int MaxFileBytes = 8 * 1024 * 1024;
-    public const string GeminiFreeTierModel = "gemini-4-hydrogen";
+    public const string GeminiFreeTierModel = VisionProviderFallback.DefaultGeminiModel;
     public const string GroqFreeTierVisionModel = "qwen/qwen3.8-27b";
     static readonly string[] Allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
@@ -97,11 +97,12 @@ public sealed class SalesInvoiceCaptureService(
             // All enabled readers receive the same untouched source image concurrently.
             // Shadow readers never receive Haiku's answer and never influence its extraction.
             var geminiKey = GetSalesInvoiceGeminiShadowApiKey(cfg);
+            var geminiModel = VisionProviderFallback.GetGeminiModel(cfg);
             var groqKey = GetSalesInvoiceGroqShadowApiKey(cfg);
             var haikuTask = RunHaikuAttemptAsync(mime, bytes, budgetToken, ct);
             var geminiTask = geminiKey is null
-                ? Task.FromResult(new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, "not_enabled", null, 0))
-                : RunGeminiAttemptAsync(geminiKey, mime, bytes, budgetToken, ct);
+                ? Task.FromResult(new SalesInvoiceProviderAttempt("Gemini", geminiModel, "not_enabled", null, 0))
+                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, budgetToken, ct);
             var groqTask = groqKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "not_enabled", null, 0))
                 : RunGroqAttemptAsync(groqKey, mime, bytes, budgetToken, ct);
@@ -291,7 +292,7 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunGeminiAttemptAsync(
-        string apiKey, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
+        string apiKey, string model, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
     {
         var timer = Stopwatch.StartNew();
         using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
@@ -300,26 +301,26 @@ public sealed class SalesInvoiceCaptureService(
         try
         {
             var result = await ExtractWithGeminiAsync(
-                apiKey, GeminiFreeTierModel, mime, original, attemptBudget.Token);
+                apiKey, model, mime, original, attemptBudget.Token);
             if (!HasUsableLines(result))
-                return new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
-            return new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, "success", result, timer.ElapsedMilliseconds);
+                return new SalesInvoiceProviderAttempt("Gemini", model, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
+            return new SalesInvoiceProviderAttempt("Gemini", model, "success", result, timer.ElapsedMilliseconds);
         }
         catch (OperationCanceledException) when (!requestToken.IsCancellationRequested)
         {
-            return new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, "timeout", null, timer.ElapsedMilliseconds);
+            return new SalesInvoiceProviderAttempt("Gemini", model, "timeout", null, timer.ElapsedMilliseconds);
         }
         catch (HttpRequestException error)
         {
             var status = error.StatusCode is null ? "network_error" :
                 (int)error.StatusCode == 429 ? "free_quota_or_rate_limited" : $"http_{(int)error.StatusCode}";
             log.LogWarning("Gemini sales-invoice shadow attempt failed. Status {ProviderStatus}.", status);
-            return new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, status, null, timer.ElapsedMilliseconds);
+            return new SalesInvoiceProviderAttempt("Gemini", model, status, null, timer.ElapsedMilliseconds);
         }
         catch (Exception error) when (error is not OutOfMemoryException && error is not OperationCanceledException)
         {
             log.LogWarning("Gemini sales-invoice shadow response was invalid. Error type {ErrorType}.", error.GetType().Name);
-            return new SalesInvoiceProviderAttempt("Gemini", GeminiFreeTierModel, "invalid_response", null, timer.ElapsedMilliseconds);
+            return new SalesInvoiceProviderAttempt("Gemini", model, "invalid_response", null, timer.ElapsedMilliseconds);
         }
         finally { timer.Stop(); }
     }

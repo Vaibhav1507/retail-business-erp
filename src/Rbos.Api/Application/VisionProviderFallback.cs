@@ -27,39 +27,50 @@ public static class VisionProviderFallback
     public static int GroqTimeoutSeconds(IConfiguration cfg) =>
         Math.Clamp(cfg.GetValue("AiPerformance:GroqAttemptTimeoutSeconds", 12), 5, 45);
 
-    public static IReadOnlyList<string> InvoiceGeminiModels(IConfiguration cfg) =>
-        Models(
-            cfg["Gemini:InvoiceModel"] ?? cfg["Gemini:Model"],
-            cfg["Gemini:InvoiceFallbackModel"] ?? cfg["Gemini:FallbackModel"],
-            cfg["Gemini:InvoiceLastResortModel"] ?? cfg["Gemini:LastResortModel"]);
+    // Single source of truth for Gemini extraction models across all four extraction workflows.
+    public const string DefaultGeminiModel = "gemini-4-hydrogen";
+    public const string DefaultGeminiFallbackModel = "gemini-3.8-flash";
+    public const string DefaultGeminiLastResortModel = "gemini-3.5-flash-lite";
 
-    public static IReadOnlyList<string> ItemTagGeminiModels(IConfiguration cfg) =>
-        Models(
-            cfg["Gemini:ItemTagModel"] ?? cfg["Gemini:Model"],
-            cfg["Gemini:ItemTagFallbackModel"] ?? cfg["Gemini:InvoiceFallbackModel"] ?? cfg["Gemini:FallbackModel"],
-            cfg["Gemini:ItemTagLastResortModel"] ?? cfg["Gemini:InvoiceLastResortModel"] ?? cfg["Gemini:LastResortModel"]);
+    public static string GetGeminiModel(IConfiguration cfg) =>
+        ReadModel(cfg["Gemini:Model"], DefaultGeminiModel);
 
-    public static IReadOnlyList<string> SalesInvoiceGeminiModels(IConfiguration cfg) =>
-        Models(
-            cfg["Gemini:SalesInvoiceModel"] ?? cfg["Gemini:InvoiceModel"] ?? cfg["Gemini:Model"],
-            cfg["Gemini:SalesInvoiceFallbackModel"] ?? cfg["Gemini:InvoiceFallbackModel"] ?? cfg["Gemini:FallbackModel"],
-            cfg["Gemini:SalesInvoiceLastResortModel"] ?? cfg["Gemini:InvoiceLastResortModel"] ?? cfg["Gemini:LastResortModel"]);
+    public static bool IsHydrogenModel(string? model) =>
+        string.Equals(model, DefaultGeminiModel, StringComparison.OrdinalIgnoreCase);
 
-    static IReadOnlyList<string> Models(string? primary, string? secondary, string? tertiary)
+    public static void ApplyStructuredGenerationSettings(JsonObject generationConfig, string model)
     {
-        // These old aliases appeared in the former fallback chain. Do not silently keep
-        // retrying them when no explicit, supported model is configured.
+        if (IsHydrogenModel(model))
+            generationConfig["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "LOW" };
+        else
+            generationConfig["temperature"] = 0;
+    }
+
+    public static IReadOnlyList<string> GeminiModels(IConfiguration cfg)
+    {
+        var values = new[]
+        {
+            GetGeminiModel(cfg),
+            ReadModel(cfg["Gemini:FallbackModel"], DefaultGeminiFallbackModel),
+            ReadModel(cfg["Gemini:LastResortModel"], DefaultGeminiLastResortModel)
+        };
+        return values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    // Keep the existing feature entry points so orchestration and task-specific prompts remain untouched.
+    public static IReadOnlyList<string> InvoiceGeminiModels(IConfiguration cfg) => GeminiModels(cfg);
+    public static IReadOnlyList<string> ItemTagGeminiModels(IConfiguration cfg) => GeminiModels(cfg);
+    public static IReadOnlyList<string> SalesInvoiceGeminiModels(IConfiguration cfg) => GeminiModels(cfg);
+
+    static string ReadModel(string? configured, string fallback)
+    {
         static bool Obsolete(string? model) =>
             string.Equals(model?.Trim(), "gemini-flash-latest", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(model?.Trim(), "gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase);
 
-        var values = new[]
-        {
-            string.IsNullOrWhiteSpace(primary) || Obsolete(primary) ? "gemini-4-hydrogen" : primary.Trim(),
-            string.IsNullOrWhiteSpace(secondary) || Obsolete(secondary) ? "gemini-3.8-flash" : secondary.Trim(),
-            string.IsNullOrWhiteSpace(tertiary) || Obsolete(tertiary) ? "gemini-3.5-flash-lite" : tertiary.Trim()
-        };
-        return values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return string.IsNullOrWhiteSpace(configured) || Obsolete(configured)
+            ? fallback
+            : configured.Trim();
     }
 
     public static async Task<JsonNode?> ExecuteAsync(
