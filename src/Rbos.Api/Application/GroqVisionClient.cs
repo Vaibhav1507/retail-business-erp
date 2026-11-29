@@ -80,7 +80,8 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         string model,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 6) return null;
+        // Up to six source pages × four prepared views (full page + three regions).
+        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 24) return null;
         var images = new List<string>();
         foreach (var (mime, bytes) in pages)
         {
@@ -101,12 +102,15 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
                 if (mime is not ("image/jpeg" or "image/png" or "image/webp")) return null;
                 images.Add("data:" + mime + ";base64," + Convert.ToBase64String(bytes));
             }
-            if (images.Count > 6) return null;
+            if (images.Count > 24) return null;
         }
 
-        var batches = images.Chunk(3).ToArray();
-        var partials = await Task.WhenAll(batches.Select(batch =>
-            CallAsync(batch, prompt, ct, apiKey, model)));
+        var partials = new List<JsonNode?>();
+        foreach (var batch in images.Chunk(3))
+        {
+            ct.ThrowIfCancellationRequested();
+            partials.Add(await CallAsync(batch, prompt, ct, apiKey, model));
+        }
         return MergeInvoicePageResults(partials);
     }
 
