@@ -106,7 +106,9 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         }
 
         var partials = new List<JsonNode?>();
-        foreach (var batch in images.Chunk(3))
+        // Prepared input is ordered as [full page, region overview] per page. Pairing
+        // preserves each page's context in one request and avoids duplicate row merges.
+        foreach (var batch in images.Chunk(2))
         {
             ct.ThrowIfCancellationRequested();
             partials.Add(await CallAsync(batch, prompt, ct, apiKey, model));
