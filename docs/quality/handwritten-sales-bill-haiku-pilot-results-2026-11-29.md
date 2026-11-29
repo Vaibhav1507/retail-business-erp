@@ -78,3 +78,14 @@ Across successful drafts, no row contained a populated `unitPrice` field. That m
 5. **Phase 1 is not closed.** Complete timeout diagnosis, label review, a privacy/telemetry review and a reusable baseline result record. Do not start Phase 2 until the Phase 1 exit evidence is satisfied.
 
 No production deployment, merge or production configuration update was performed.
+
+
+## Follow-up timeout instrumentation
+
+After the pilot, the Haiku client was updated on the same non-production branch to log response-header wait, response-body read duration and total HTTP elapsed time. Cancellation before response headers and cancellation during body read now have distinct privacy-safe log events. Pre-header network failures log exception type/status/timing without the exception message. No response content or request payload is added to logs.
+
+Focused unit tests cover cancellation before headers, network failure before headers without exception-message leakage, and timing metadata on a successful exchange. These tests have been added but **not executed**: the current execution container does not have the .NET SDK and could not reach GitHub for a source checkout. No CI workflow was run. The exact owner-side command is:
+
+`dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`
+
+This instrumentation is not retrospective: the original S10/S11 attempts remain unclassified by transport phase because these log events did not exist during run #46231168653. A future S10/S11-only diagnostic run would still require explicit paid-call authorization. No additional provider request has been made.
