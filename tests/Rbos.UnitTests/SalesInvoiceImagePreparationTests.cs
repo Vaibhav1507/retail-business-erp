@@ -1,6 +1,5 @@
 using Rbos.Api.Application;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 
 namespace Rbos.UnitTests;
 
@@ -9,11 +8,8 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void Prepare_RasterImage_EmitsFullPageAndThreeOverlappingRegions()
     {
-        using var image = InvoiceLikeImage();
-        using var source = new MemoryStream();
-        image.SaveAsPng(source);
-
-        var result = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+        var source = InvoiceLikePng();
+        var result = SalesInvoiceImagePreparation.Prepare("image/png", source);
 
         Assert.False(result.UsedFallback);
         Assert.Equal("prepared", result.Outcome);
@@ -33,10 +29,7 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void SelectVariant_AlwaysKeepsFullPageForSupplementalCropExperiments()
     {
-        using var image = InvoiceLikeImage();
-        using var source = new MemoryStream();
-        image.SaveAsPng(source);
-        var prepared = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+        var prepared = SalesInvoiceImagePreparation.Prepare("image/png", InvoiceLikePng());
 
         Assert.Empty(SalesInvoiceImagePreparation.SelectVariant(
             prepared.Images, SalesInvoiceImageVariant.OriginalOnly));
@@ -56,12 +49,8 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void Prepare_WithoutGroqShadow_DoesNotBuildRegionOverview()
     {
-        using var image = InvoiceLikeImage();
-        using var source = new MemoryStream();
-        image.SaveAsPng(source);
-
         var result = SalesInvoiceImagePreparation.Prepare(
-            "image/png", source.ToArray(), includeGroqOverview: false);
+            "image/png", InvoiceLikePng(), includeGroqOverview: false);
 
         Assert.False(result.UsedFallback);
         Assert.Equal(4, result.Images.Count);
@@ -81,11 +70,7 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void Prepare_UniformBlankPage_UsesSafeFallback()
     {
-        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
-        using var source = new MemoryStream();
-        image.SaveAsPng(source);
-
-        var result = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+        var result = SalesInvoiceImagePreparation.Prepare("image/png", BlankPng());
 
         Assert.True(result.UsedFallback);
         Assert.Empty(result.Images);
@@ -99,17 +84,7 @@ public sealed class SalesInvoiceImagePreparationTests
 
         Assert.True(result.UsedFallback);
         Assert.Empty(result.Images);
-        Assert.StartsWith("preparation_failed_", result.Outcome);
-    }
-
-    static Image<Rgba32> InvoiceLikeImage()
-    {
-        var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
-        // Sparse dark marks at sampled coordinates simulate handwriting/printed rows.
-        for (var y = 32; y < 160; y += 16)
-            for (var x = 24; x < 96; x += 16)
-                image[x, y] = new Rgba32(20, 20, 20, 255);
-        return image;
+        Assert.StartsWith("image_dimensions_out_of_bounds", result.Outcome);
     }
 
     [Fact]
@@ -120,5 +95,35 @@ public sealed class SalesInvoiceImagePreparationTests
 
         Assert.Throws<OperationCanceledException>(() =>
             SalesInvoiceImagePreparation.Prepare("image/png", [1, 2, 3], cancellationToken: cancellation.Token));
+    }
+
+    static byte[] InvoiceLikePng()
+    {
+        using var bitmap = CreateWhiteBitmap();
+        for (var y = 32; y < 160; y += 16)
+            for (var x = 24; x < 96; x += 16)
+                bitmap.SetPixel(x, y, new SKColor(20, 20, 20, 255));
+        return Encode(bitmap);
+    }
+
+    static byte[] BlankPng()
+    {
+        using var bitmap = CreateWhiteBitmap();
+        return Encode(bitmap);
+    }
+
+    static SKBitmap CreateWhiteBitmap()
+    {
+        var bitmap = new SKBitmap(120, 200, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        return bitmap;
+    }
+
+    static byte[] Encode(SKBitmap bitmap)
+    {
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
     }
 }
