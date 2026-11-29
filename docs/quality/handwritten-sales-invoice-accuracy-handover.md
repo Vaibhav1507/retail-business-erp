@@ -29,7 +29,7 @@
 ### Scope delivered in source
 
 - Added `SalesInvoiceImagePreparation` as a transient preprocessing stage in the sales-invoice capture path.
-- Raster uploads are decoded, EXIF-oriented and re-encoded losslessly as PNG derivatives. The source byte array is not modified.
+- Raster uploads are decoded, EXIF-oriented and re-encoded losslessly as PNG derivatives. Mirrored EXIF orientations that are not transformed safely fall back to the original input. The source byte array is not modified.
 - PDF uploads render every page through the existing `PdfPageReader` at its current 200 DPI setting. When preparation succeeds, providers receive those full-page renders and crops rather than a duplicate copy of the PDF; the original PDF remains unchanged in tenant-scoped evidence storage.
 - Every prepared page contains a full-page image and three broad, overlapping, full-width regions:
   - Header: 0–40% of page height.
@@ -44,7 +44,7 @@
 
 - Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
 - No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
-- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7,000,000 bytes each (keeping base64 image blocks below the existing Anthropic per-image guard); the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages and rendered one page at a time, rather than retaining all rendered page bitmaps/PNGs concurrently. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7,000,000 bytes each (keeping base64 image blocks below the existing Anthropic per-image guard); the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 pages, their physical dimensions are checked against the 200-DPI render size before native rendering, and pages are rendered one at a time rather than retaining all rendered page bitmaps/PNGs concurrently. Unsafe or unsupported inputs fall back to the existing original-input provider path.
 - If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
 - No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
 
