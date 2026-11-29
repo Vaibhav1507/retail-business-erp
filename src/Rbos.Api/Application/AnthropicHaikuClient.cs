@@ -143,6 +143,14 @@ public sealed class AnthropicHaikuClient(
                 requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
             throw;
         }
+        catch (HttpRequestException error)
+        {
+            logger.LogWarning(
+                "Anthropic Messages request failed before response headers. Exception type {ErrorType}, HTTP status {StatusCode}, elapsed {ElapsedMs}ms.",
+                error.GetType().Name, error.StatusCode is null ? null : (int)error.StatusCode.Value,
+                requestTimer.ElapsedMilliseconds);
+            throw;
+        }
         using var responseLifetime = response;
         var headersWaitMs = requestTimer.ElapsedMilliseconds;
         var requestId = response.Headers.TryGetValues("request-id", out var requestIds)
@@ -163,6 +171,14 @@ public sealed class AnthropicHaikuClient(
                 "Anthropic Messages response body was not fully read before cancellation. HTTP {StatusCode}, request {RequestId}, headers wait {HeadersWaitMs}ms, body read elapsed {BodyReadElapsedMs}ms, total elapsed {TotalElapsedMs}ms, request token cancelled {RequestTokenCancelled}.",
                 (int)response.StatusCode, requestId, headersWaitMs, responseBodyTimer.ElapsedMilliseconds,
                 requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
+            throw;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        {
+            logger.LogWarning(
+                "Anthropic Messages response body read failed. Exception type {ErrorType}, HTTP {StatusCode}, request {RequestId}, headers wait {HeadersWaitMs}ms, body read elapsed {BodyReadElapsedMs}ms, total elapsed {TotalElapsedMs}ms.",
+                error.GetType().Name, (int)response.StatusCode, requestId, headersWaitMs,
+                responseBodyTimer.ElapsedMilliseconds, requestTimer.ElapsedMilliseconds);
             throw;
         }
         var responseBodyReadMs = responseBodyTimer.ElapsedMilliseconds;
