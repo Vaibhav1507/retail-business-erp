@@ -30,6 +30,29 @@ public sealed class SalesInvoiceImagePreparationTests
     }
 
     [Fact]
+    public void SelectVariant_AlwaysKeepsFullPageForSupplementalCropExperiments()
+    {
+        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var source = new MemoryStream();
+        image.SaveAsPng(source);
+        var prepared = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+
+        Assert.Empty(SalesInvoiceImagePreparation.SelectVariant(
+            prepared.Images, SalesInvoiceImageVariant.OriginalOnly));
+        Assert.Equal(new[] { "full_page" }, SalesInvoiceImagePreparation.SelectVariant(
+            prepared.Images, SalesInvoiceImageVariant.FullPageOnly).Select(item => item.Region));
+        Assert.Equal(new[] { "full_page", "header" }, SalesInvoiceImagePreparation.SelectVariant(
+            prepared.Images, SalesInvoiceImageVariant.FullPageAndHeader).Select(item => item.Region));
+        Assert.Equal(new[] { "full_page", "product_table" }, SalesInvoiceImagePreparation.SelectVariant(
+            prepared.Images, SalesInvoiceImageVariant.FullPageAndProductTable).Select(item => item.Region));
+        Assert.Equal(new[] { "full_page", "footer_totals" }, SalesInvoiceImagePreparation.SelectVariant(
+            prepared.Images, SalesInvoiceImageVariant.FullPageAndFooterTotals).Select(item => item.Region));
+        Assert.Equal(new[] { "full_page", "header", "product_table", "footer_totals" },
+            SalesInvoiceImagePreparation.SelectVariant(
+                prepared.Images, SalesInvoiceImageVariant.FullPageAndAllRegions).Select(item => item.Region));
+    }
+
+    [Fact]
     public void Prepare_UnsupportedInput_UsesSafeFallback()
     {
         var result = SalesInvoiceImagePreparation.Prepare("text/plain", [1, 2, 3]);
