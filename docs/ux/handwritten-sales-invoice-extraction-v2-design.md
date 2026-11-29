@@ -711,3 +711,18 @@ The comparison result/log now includes a peer-assessment label: three_way_agreem
 ### Side-by-side candidate differences in the API response
 
 For engineering comparison, providerComparison includes candidateDifferences for mismatched business fields (invoice number/date, totals, product descriptions, model/identifier fields, quantities, rates and amounts). Each entry contains the available provider values and provenance states so an authorised caller can inspect exactly how the readers differed. Customer name, phone and address fields are deliberately excluded. These candidate values are returned only in the authenticated extraction response; they are not written to logs or persisted by this experiment. The existing shopkeeper UI does not render this diagnostic property. Peer agreement remains a triage signal, not accuracy.
+
+
+## 21. Shared Gemini model policy across RBOS extraction workflows — 2026-11-29
+
+The sales-invoice Gemini shadow uses the same application-wide Gemini primary as the other three visual extraction workflows: `Gemini:Model`, default `gemini-4-hydrogen`. Where an existing flow supports same-provider retries, the shared fallback defaults are `gemini-3.8-flash` and `gemini-3.5-flash-lite`.
+
+This does not change the sales-invoice reader priority: Claude Haiku 5.5 remains primary; Gemini is the concurrent shadow and first review-required backup; optional Groq remains later fallback. The sales-invoice Gemini shadow reads the shared primary model only.
+
+The four extraction processes deliberately keep separate prompts and schemas:
+- Sales Invoice: handwritten customer sales-bill prompt/schema.
+- Item Tag: product-label prompt/schema with barcode/serial/IMEI identity handling.
+- Add Purchase: supplier-invoice prompt/schema and multi-page purchase-line handling.
+- Product Catalogue: catalogue/table/PDF prompt/schema via existing ProductFileReader and AiGateway.
+
+No new generic prompt, shared schema, gateway, provider or credential is introduced. Existing direct calls remain direct and Product Catalogue remains on its existing AiGateway path. Hydrogen structured requests use LOW thinking and omit unsupported temperature. This is an inference configuration choice, not a measured accuracy claim. Refer to the [parallel vision handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) for the implementation and validation ledger.
