@@ -36,7 +36,7 @@
   - Product table: 18–90%.
   - Footer/totals: 62–100%.
 - The overlaps are intentionally generous and are not template-specific boundaries. The full page remains in every prepared variant so wrapped rows or fields near crop edges can be recovered from context.
-- A stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge.
+- When the Groq shadow reader is enabled, a stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge. The overview is not built when Groq shadow is disabled.
 - Preparation is built once per upload. Haiku and Gemini receive the full-page image plus the three individual regions; Groq receives the full page plus the stacked region overview to stay within its image-count limit. Existing provider selection order remains Haiku → Gemini → Groq; shadow readers remain feature-flagged.
 - The preparation result exposes deterministic selectors for original-only, full-page-only, full+header, full+table, full+footer, and full+all-regions benchmark variants.
 
@@ -44,7 +44,7 @@
 
 - Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
 - No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
-- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. Prepared images are bounded to 7.5 MB each; the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7.5 MB each; the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
 - If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
 - No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
 
