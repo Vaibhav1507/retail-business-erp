@@ -1,0 +1,74 @@
+name: Phase 1 Haiku 11-image invoice pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_live_paid_calls:
+        description: Authorize one Haiku-only run of the existing encrypted 11-image pilot (US$5 maximum)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase1-haiku-11-image-pilot
+  cancel-in-progress: false
+
+jobs:
+  run-haiku-pilot:
+    if: ${{ inputs.confirm_live_paid_calls == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact pilot commit
+        uses: actions/checkout@v4
+
+      - name: Set up Python for encrypted dataset verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: experiments/handwritten-bill-benchmark/requirements-dataset.txt
+
+      - name: Install pinned dataset dependencies
+        run: python -m pip install -r experiments/handwritten-bill-benchmark/requirements-dataset.txt
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Decrypt and verify 11 images in ephemeral runner storage
+        env:
+          HANDWRITTEN_BILLS_AES256_KEY: ${{ secrets.HANDWRITTEN_BILLS_AES256_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$HANDWRITTEN_BILLS_AES256_KEY" || {
+            echo "::error::Missing HANDWRITTEN_BILLS_AES256_KEY repository Actions secret."
+            exit 1
+          }
+          output="$RUNNER_TEMP/rbos-handwritten-bills"
+          python experiments/handwritten-bill-benchmark/dataset_crypto.py \
+            --encrypted experiments/handwritten-bill-benchmark/private-dataset-v1.enc \
+            --output "$output"
+          count="$(find "$output" -maxdepth 1 -type f -regextype posix-extended \
+            -regex '.*/S(0[1-9]|1[01])\.(jpg|jpeg|png|webp)' | wc -l)"
+          test "$count" -eq 11
+          echo "Verified 11 source images; no image content emitted."
+
+      - name: Run all 11 images through the current Haiku-only extraction service
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RBOS_ENABLE_ANTHROPIC_11_IMAGE_PILOT: "true"
+          RBOS_HANDWRITTEN_BILLS_DIR: ${{ runner.temp }}/rbos-handwritten-bills
+        run: |
+          dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
+            --configuration Release \
+            --filter FullyQualifiedName~AnthropicHaikuPilotIntegrationTests \
+            --logger "console;verbosity=detailed"
+
+      - name: Remove decrypted source images
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/rbos-handwritten-bills"

@@ -1,0 +1,30 @@
+name: Phase 1 final focused invoice extraction tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_focused_tests_only:
+        description: Run mocked focused invoice extraction tests only (no provider calls)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  focused-invoice-tests:
+    if: ${{ inputs.confirm_focused_tests_only == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Run Anthropic client and timeout/fallback contract tests
+        run: |
+          dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
+            --configuration Release \
+            --filter "FullyQualifiedName~AnthropicHaikuClientTests|FullyQualifiedName~HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback" \
+            --logger "console;verbosity=normal"

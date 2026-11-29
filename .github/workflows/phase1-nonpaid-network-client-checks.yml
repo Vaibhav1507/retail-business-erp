@@ -1,0 +1,145 @@
+name: Phase 1 non-paid network and client checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_no_cost_diagnostics:
+        description: Run unauthenticated network probe and mocked client tests only (no provider calls)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase1-nonpaid-network-client-checks
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: ${{ inputs.confirm_no_cost_diagnostics == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out Phase 1 diagnostic branch
+        uses: actions/checkout@v4
+
+      - name: Measure unauthenticated DNS, TCP, TLS and HEAD response
+        run: |
+          python - <<'PY'
+          import json
+          import socket
+          import ssl
+          import time
+
+          host = "api.anthropic.com"
+          started = time.perf_counter()
+          try:
+              infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+              dns_ms = round((time.perf_counter() - started) * 1000, 2)
+              addresses = []
+              seen = set()
+              for family, socktype, proto, _, sockaddr in infos:
+                  key = (family, sockaddr)
+                  if key not in seen:
+                      seen.add(key)
+                      addresses.append((family, socktype, proto, sockaddr))
+              last_error = None
+              for family, socktype, proto, sockaddr in addresses:
+                  raw = socket.socket(family, socktype, proto)
+                  raw.settimeout(8)
+                  try:
+                      tcp_started = time.perf_counter()
+                      raw.connect(sockaddr)
+                      tcp_ms = round((time.perf_counter() - tcp_started) * 1000, 2)
+                      context = ssl.create_default_context()
+                      tls_started = time.perf_counter()
+                      secure = context.wrap_socket(raw, server_hostname=host)
+                      tls_ms = round((time.perf_counter() - tls_started) * 1000, 2)
+                      secure.settimeout(8)
+                      request = (
+                          f"HEAD / HTTP/1.1\r\nHost: {host}\r\n"
+                          "Connection: close\r\nUser-Agent: RBOS-Phase1-Network-Check\r\n\r\n"
+                      ).encode("ascii")
+                      head_started = time.perf_counter()
+                      secure.sendall(request)
+                      status_line = secure.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+                      head_ms = round((time.perf_counter() - head_started) * 1000, 2)
+                      print(json.dumps({
+                          "event": "ANTHROPIC_HOST_NETWORK_CHECK",
+                          "host": host,
+                          "dnsMs": dns_ms,
+                          "tcpMs": tcp_ms,
+                          "tlsHandshakeMs": tls_ms,
+                          "headFirstByteMs": head_ms,
+                          "headStatusLine": status_line,
+                          "addressFamily": "IPv6" if family == socket.AF_INET6 else "IPv4"
+                      }))
+                      secure.close()
+                      break
+                  except Exception as exc:
+                      last_error = type(exc).__name__
+                      raw.close()
+              else:
+                  raise RuntimeError(last_error or "No address could be connected")
+
+              # Probe the Messages route with a deliberately invalid key and synthetic
+              # padding. Authentication must fail before any model inference/billing.
+              body = json.dumps({
+                  "model": "claude-haiku-5-5",
+                  "max_tokens": 1,
+                  "messages": [{"role": "user", "content": "RBOS network diagnostic " + ("x" * 120_000)}]
+              }).encode("utf-8")
+              connection = socket.create_connection((host, 443), timeout=8)
+              post_context = ssl.create_default_context()
+              post_started = time.perf_counter()
+              post_secure = post_context.wrap_socket(connection, server_hostname=host)
+              tls_post_ms = round((time.perf_counter() - post_started) * 1000, 2)
+              post_secure.settimeout(8)
+              headers = (
+                  f"POST /v1/messages HTTP/1.1\\r\\n"
+                  f"Host: {host}\\r\\n"
+                  "Content-Type: application/json\\r\\n"
+                  f"Content-Length: {len(body)}\\r\\n"
+                  "anthropic-version: 2023-06-01\\r\\n"
+                  "x-api-key: rbos-phase1-invalid-diagnostic-key\\r\\n"
+                  "Connection: close\\r\\n\\r\\n"
+              ).encode("ascii")
+              post_timer = time.perf_counter()
+              post_secure.sendall(headers + body)
+              post_status = post_secure.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+              post_ms = round((time.perf_counter() - post_timer) * 1000, 2)
+              print(json.dumps({
+                  "event": "ANTHROPIC_MESSAGES_INVALID_KEY_ROUTE_CHECK",
+                  "host": host,
+                  "payloadBytes": len(body),
+                  "tlsHandshakeMs": tls_post_ms,
+                  "firstResponseMs": post_ms,
+                  "statusLine": post_status,
+                  "realApiKeyUsed": False,
+                  "modelInferenceExpected": False
+              }))
+              post_secure.close()
+          except Exception as exc:
+              print(json.dumps({
+                  "event": "ANTHROPIC_HOST_NETWORK_CHECK",
+                  "host": host,
+                  "outcome": "failed",
+                  "errorType": type(exc).__name__,
+                  "dnsMs": round((time.perf_counter() - started) * 1000, 2)
+              }))
+              raise
+          PY
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run focused Anthropic Haiku client unit tests (no provider calls)
+        run: |
+          dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
+            --configuration Release \
+            --filter FullyQualifiedName~AnthropicHaikuClientTests \
+            --logger "console;verbosity=normal"

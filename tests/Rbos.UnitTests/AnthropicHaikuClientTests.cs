@@ -88,6 +88,72 @@ public sealed class AnthropicHaikuClientTests
     }
 
     [Fact]
+    public async Task Logs_cancellation_before_response_headers_without_logging_prompt_or_invoice_content()
+    {
+        var logger = new CapturingLogger<AnthropicHaikuClient>();
+        using var http = new HttpClient(new CancellationBeforeHeadersHandler());
+        var client = Client(http, logger);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF], new JsonObject(),
+                "private test prompt", cancellation.Token));
+
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("did not receive response headers before cancellation", StringComparison.Ordinal));
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("request token cancelled True", StringComparison.Ordinal));
+        Assert.DoesNotContain("private test prompt", string.Join("\n", logger.Messages), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Logs_network_failure_before_response_headers_without_logging_exception_message()
+    {
+        var logger = new CapturingLogger<AnthropicHaikuClient>();
+        var handler = new TestHandler(_ =>
+            Task.FromException<HttpResponseMessage>(new HttpRequestException("synthetic network detail")));
+        using var http = new HttpClient(handler);
+        var client = Client(http, logger);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF], new JsonObject(),
+                "private test prompt", CancellationToken.None));
+
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("request failed before response headers", StringComparison.Ordinal));
+        Assert.DoesNotContain("synthetic network detail", string.Join("\n", logger.Messages), StringComparison.Ordinal);
+        Assert.DoesNotContain("private test prompt", string.Join("\n", logger.Messages), StringComparison.Ordinal);
+    }
+    [Fact]
+    public async Task Logs_response_header_wait_and_body_read_elapsed_times_on_success()
+    {
+        var logger = new CapturingLogger<AnthropicHaikuClient>();
+        var handler = new TestHandler(async _ =>
+        {
+            await Task.Delay(15);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Headers = { { "request-id", "req_timing_001" } },
+                Content = new StringContent(
+                    """{"stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":1,"output_tokens":1}}""",
+                    Encoding.UTF8, "application/json")
+            };
+        });
+        using var http = new HttpClient(handler);
+        var client = Client(http, logger);
+
+        await client.ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF], new JsonObject(),
+            "Read the bill.", CancellationToken.None);
+
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("response headers received", StringComparison.Ordinal) &&
+            message.Contains("req_timing_001", StringComparison.Ordinal));
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("response body read completed", StringComparison.Ordinal) &&
+            message.Contains("headers wait", StringComparison.Ordinal) &&
+            message.Contains("body read", StringComparison.Ordinal));
+    }
+    [Fact]
     public async Task Sends_pdf_as_a_document_block_without_image_mime_rewriting()
     {
         HttpRequestMessage? sent = null;
@@ -177,7 +243,9 @@ public sealed class AnthropicHaikuClientTests
         Assert.False(client.Available);
     }
 
-    static AnthropicHaikuClient Client(HttpClient http)
+    static AnthropicHaikuClient Client(HttpClient http) => Client(http, NullLogger<AnthropicHaikuClient>.Instance);
+
+    static AnthropicHaikuClient Client(HttpClient http, Microsoft.Extensions.Logging.ILogger<AnthropicHaikuClient> logger)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -187,7 +255,27 @@ public sealed class AnthropicHaikuClientTests
                 ["Anthropic:ApiVersion"] = "2023-06-01"
             })
             .Build();
-        return new AnthropicHaikuClient(http, configuration, NullLogger<AnthropicHaikuClient>.Instance);
+        return new AnthropicHaikuClient(http, configuration, logger);
+    }
+
+    sealed class CancellationBeforeHeadersHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
     sealed class TestHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
