@@ -118,7 +118,7 @@ public static class SalesInvoiceImagePreparation
                 if (decoded is null)
                     return Fallback(timer, "image_decode_failed");
 
-                var origin = codec?.Origin ?? SKEncodedOrigin.TopLeft;
+                var origin = codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft;
                 using var oriented = Orient(decoded, origin);
                 if (oriented is null)
                     return Fallback(timer, "unsupported_exif_orientation");
