@@ -1,0 +1,32 @@
+name: Phase 1 final focused invoice extraction tests
+
+on:
+  push:
+    branches:
+      - experiment/phase1-phase1-close-nonpaid-checks-20261129
+    paths:
+      - ".github/workflows/phase1-final-focused-tests.yml"
+      - "src/Rbos.Api/Application/AnthropicHaikuClient.cs"
+      - "src/Rbos.Api/Application/SalesInvoiceCaptureService.cs"
+      - "tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs"
+      - "tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs"
+      - "tests/Rbos.UnitTests/AnthropicHaikuPilotIntegrationTests.cs"
+
+permissions:
+  contents: read
+
+jobs:
+  focused-invoice-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Run Anthropic client and timeout/fallback contract tests
+        run: |
+          dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
+            --configuration Release \
+            --filter "FullyQualifiedName~AnthropicHaikuClientTests|FullyQualifiedName~HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback" \
+            --logger "console;verbosity=normal"
