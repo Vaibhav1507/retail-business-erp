@@ -4,7 +4,7 @@ This is an 11-image pilot dataset, not a statistically representative or gold-la
 
 ## Storage and key handling
 
-- private-dataset-v1.enc is authenticated AES-256-GCM ciphertext containing S01-S11 and a non-PII manifest.
+- The expected private-dataset-v1.enc path will contain authenticated AES-256-GCM ciphertext for S01-S11 and a non-PII manifest. The encrypted bundle is generated separately and still needs the owner to upload it; it is not yet committed to this branch.
 - The 256-bit key is not in Git. Store it as repository Actions secret HANDWRITTEN_BILLS_AES256_KEY (64 hex characters).
 - Never paste the key into issues, PRs, chat, workflow logs or artifacts.
 - Keep the key file outside the repository and delete it after saving the secret. Rotate the key if exposed.
