@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_live_paid_calls:
-        description: One-off S10/S11 Haiku timeout diagnostics only (US$0.68 cap for this run)
+        description: Optional one-off S10/S11 Haiku timeout diagnostics only (US$0.36 remaining cumulative cap; manual approval required)
         required: true
         type: boolean
         default: false
@@ -64,7 +64,7 @@ jobs:
           RBOS_ENABLE_ANTHROPIC_11_IMAGE_PILOT: "true"
           RBOS_ENABLE_ANTHROPIC_TIMEOUT_DIAGNOSTIC: "true"
           RBOS_HANDWRITTEN_BILLS_SAMPLE_IDS: "S10,S11"
-          RBOS_ANTHROPIC_PILOT_SPEND_CAP_USD: "0.68"
+          RBOS_ANTHROPIC_PILOT_SPEND_CAP_USD: "0.36"
           RBOS_HANDWRITTEN_BILLS_DIR: ${{ runner.temp }}/rbos-handwritten-bills
         run: |
           dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
