@@ -10,7 +10,11 @@ public sealed record AnthropicSalesInvoiceResult(
     string Model,
     int InputTokens,
     int OutputTokens,
-    string? RequestId);
+    string? RequestId,
+    string StopReason,
+    int InputBytes,
+    int Base64DocumentBytes,
+    int RequestBodyBytes);
 
 public sealed class AnthropicApiException(
     string message,
@@ -61,11 +65,12 @@ public sealed class AnthropicHaikuClient(
         if (mime is not ("image/jpeg" or "image/png" or "image/webp" or "application/pdf"))
             throw new ArgumentOutOfRangeException(nameof(mime), "Unsupported Anthropic vision media type.");
 
+        var base64Document = Convert.ToBase64String(originalDocument);
         var source = new JsonObject
         {
             ["type"] = "base64",
             ["media_type"] = mime,
-            ["data"] = Convert.ToBase64String(originalDocument)
+            ["data"] = base64Document
         };
         var sourceBlock = mime == "application/pdf"
             ? new JsonObject { ["type"] = "document", ["source"] = source }
@@ -100,7 +105,13 @@ public sealed class AnthropicHaikuClient(
         request.Headers.TryAddWithoutValidation(
             "anthropic-version",
             configuration["Anthropic:ApiVersion"] ?? DefaultApiVersion);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        var requestBody = body.ToJsonString();
+        var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
+
+        logger.LogInformation(
+            "Anthropic sales-invoice request prepared. Model {Model}, media type {MediaType}, input bytes {InputBytes}, base64 document bytes {Base64DocumentBytes}, JSON request bytes {RequestBodyBytes}",
+            Model, mime, originalDocument.Length, Encoding.UTF8.GetByteCount(base64Document), requestBodyBytes);
 
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         var requestId = response.Headers.TryGetValues("request-id", out var requestIds)
@@ -164,10 +175,12 @@ public sealed class AnthropicHaikuClient(
         var inputTokens = SafeTokenCount(root["usage"]?["input_tokens"]);
         var outputTokens = SafeTokenCount(root["usage"]?["output_tokens"]);
         logger.LogInformation(
-            "Anthropic sales-invoice extraction completed. Model {Model}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
-            Model, inputTokens, outputTokens, requestId);
+            "Anthropic sales-invoice extraction completed. Model {Model}, stop reason {StopReason}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
+            Model, stopReason, inputTokens, outputTokens, requestId);
 
-        return new AnthropicSalesInvoiceResult(extraction, Model, inputTokens, outputTokens, requestId);
+        return new AnthropicSalesInvoiceResult(
+            extraction, Model, inputTokens, outputTokens, requestId, stopReason,
+            originalDocument.Length, Encoding.UTF8.GetByteCount(base64Document), requestBodyBytes);
     }
 
     static JsonObject RemoveUnsupportedSchemaConstraints(JsonObject schema)
