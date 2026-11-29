@@ -435,9 +435,9 @@ public sealed class SalesInvoiceCaptureService(
             cfg.GetValue("AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds", 10), 3, 15)));
         try
         {
-            var groqImages = preparedImages is { Count: > 0 }
-                ? preparedImages.Select(image => (image.MimeType, image.Bytes)).ToArray()
-                : [(mime, original)];
+            IReadOnlyList<(string Mime, byte[] Bytes)> groqImages = preparedImages is { Count: > 0 }
+                ? preparedImages.Select(image => (Mime: image.MimeType, Bytes: image.Bytes)).ToArray()
+                : new[] { (Mime: mime, Bytes: original) };
             var result = await groq.ExtractInvoiceAsync(
                 groqImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
             if (!HasUsableLines(result))
