@@ -1,7 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 using System.Diagnostics;
 
 namespace Rbos.Api.Application;
@@ -92,7 +89,6 @@ public static class SalesInvoiceImagePreparation
                 var pageTexts = PdfPageReader.Read(source);
                 if (pageTexts is null || pageTexts.Count == 0)
                     return Fallback(timer, "pdf_page_discovery_failed");
-
                 if (pageTexts.Count > MaxPreparedPages)
                     return Fallback(timer, "pdf_page_count_exceeds_preparation_limit");
 
@@ -116,50 +112,49 @@ public static class SalesInvoiceImagePreparation
                     (long)dimensions.Value.Width * dimensions.Value.Height > MaxDecodedPixels)
                     return Fallback(timer, "image_dimensions_out_of_bounds");
 
-                using var image = Image.Load<Rgba32>(source);
-                image.Mutate(operation => operation.AutoOrient());
-                if (image.Width < MinRegionDimension || image.Height < MinRegionDimension ||
-                    image.Width > MaxDecodedDimension || image.Height > MaxDecodedDimension)
-                    return Fallback(timer, "image_dimensions_out_of_bounds");
-                if (!HasSufficientVisualContent(image))
+                using var codecStream = new SKMemoryStream(source);
+                using var codec = SKCodec.Create(codecStream);
+                using var decoded = SKBitmap.Decode(source);
+                if (decoded is null)
+                    return Fallback(timer, "image_decode_failed");
+
+                var origin = codec?.Origin ?? SKEncodedOrigin.TopLeft;
+                using var oriented = Orient(decoded, origin);
+                if (oriented is null)
+                    return Fallback(timer, "unsupported_exif_orientation");
+                if (!HasSufficientVisualContent(oriented))
                     return Fallback(timer, "image_quality_check_failed");
 
-                using var stream = new MemoryStream();
-                image.Save(stream, new PngEncoder());
-                pages.Add((1, stream.ToArray()));
+                pages.Add((1, EncodePng(oriented)));
             }
             else
             {
                 return Fallback(timer, "unsupported_media_type");
             }
 
-            var output = new List<SalesInvoicePreparedImage>(pages.Count * 4);
+            var output = new List<SalesInvoicePreparedImage>(pages.Count * (includeGroqOverview ? 5 : 4));
             foreach (var (pageNumber, png) in pages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using var page = Image.Load<Rgba32>(png);
+                using var page = SKBitmap.Decode(png);
+                if (page is null)
+                    return Fallback(timer, "rendered_page_decode_failed");
                 if (page.Width < MinRegionDimension || page.Height < MinRegionDimension ||
-                    page.Width > MaxDecodedDimension || page.Height > MaxDecodedDimension)
+                    page.Width > MaxDecodedDimension || page.Height > MaxDecodedDimension ||
+                    (long)page.Width * page.Height > MaxDecodedPixels)
                     return Fallback(timer, "rendered_page_dimensions_out_of_bounds");
                 if (!HasSufficientVisualContent(page))
                     return Fallback(timer, "rendered_page_quality_check_failed");
 
-                output.Add(Encode(page, pageNumber, "full_page",
-                    new Rectangle(0, 0, page.Width, page.Height)));
-
-                // Deliberately broad zones with generous overlap. They are not template
-                // boundaries: full-page context remains present to recover wrapped rows
-                // or fields crossing a crop edge.
-                output.Add(Encode(page, pageNumber, "header",
-                    VerticalRegion(page.Width, page.Height, 0.00, 0.40)));
-                output.Add(Encode(page, pageNumber, "product_table",
-                    VerticalRegion(page.Width, page.Height, 0.18, 0.90)));
                 var headerBounds = VerticalRegion(page.Width, page.Height, 0.00, 0.40);
                 var tableBounds = VerticalRegion(page.Width, page.Height, 0.18, 0.90);
                 var footerBounds = VerticalRegion(page.Width, page.Height, 0.62, 1.00);
-                output.Add(Encode(page, pageNumber, "header", headerBounds));
-                output.Add(Encode(page, pageNumber, "product_table", tableBounds));
-                output.Add(Encode(page, pageNumber, "footer_totals", footerBounds));
+
+                output.Add(Encode(page, pageNumber, "full_page",
+                    new SKRect(0, 0, page.Width, page.Height)));
+                output.Add(Encode(page, pageNumber, "header", ToRect(headerBounds)));
+                output.Add(Encode(page, pageNumber, "product_table", ToRect(tableBounds)));
+                output.Add(Encode(page, pageNumber, "footer_totals", ToRect(footerBounds)));
 
                 if (includeGroqOverview)
                 {
@@ -169,16 +164,20 @@ public static class SalesInvoiceImagePreparation
                     var overviewHeight = headerBounds.Height + tableBounds.Height + footerBounds.Height;
                     if (overviewHeight > MaxDecodedDimension)
                         return Fallback(timer, "region_overview_dimensions_out_of_bounds");
-                    using var overview = new Image<Rgba32>(page.Width, overviewHeight);
-                    CopyRegion(page, overview, headerBounds, 0);
-                    CopyRegion(page, overview, tableBounds, headerBounds.Height);
-                    CopyRegion(page, overview, footerBounds, headerBounds.Height + tableBounds.Height);
-                    output.Add(Encode(overview, pageNumber, "region_overview",
-                        new Rectangle(0, 0, overview.Width, overview.Height)));
+                    using var overview = new SKBitmap(page.Width, overviewHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+                    using (var canvas = new SKCanvas(overview))
+                    {
+                        DrawRegion(canvas, page, headerBounds, 0);
+                        DrawRegion(canvas, page, tableBounds, headerBounds.Height);
+                        DrawRegion(canvas, page, footerBounds, headerBounds.Height + tableBounds.Height);
+                        canvas.Flush();
+                    }
+                    output.Add(new SalesInvoicePreparedImage(
+                        pageNumber, "region_overview", "image/png", EncodePng(overview),
+                        overview.Width, overview.Height));
                 }
             }
 
-            var totalBytes = output.Sum(item => (long)item.Bytes.Length);
             if (output.Any(item => item.Bytes.Length > MaxPreparedImageBytes))
                 return Fallback(timer, "prepared_image_exceeds_provider_limit");
 
@@ -191,6 +190,7 @@ public static class SalesInvoiceImagePreparation
             if (standardProviderBytes > MaxPreparedPayloadBytes || groqProviderBytes > MaxPreparedPayloadBytes)
                 return Fallback(timer, "provider_payload_exceeds_safe_limit");
 
+            var totalBytes = output.Sum(item => (long)item.Bytes.Length);
             timer.Stop();
             return new SalesInvoiceImagePreparationResult(
                 output, pages.Count, timer.ElapsedMilliseconds, totalBytes, false, "prepared");
@@ -206,9 +206,54 @@ public static class SalesInvoiceImagePreparation
         }
     }
 
-    static bool HasSufficientVisualContent(Image<Rgba32> image)
+    static SKBitmap? Orient(SKBitmap source, SKEncodedOrigin origin)
     {
-        var background = image[0, 0];
+        if (origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightBottom)
+            return null; // mirrored transpose variants use the safe original-input fallback
+
+        var swapsDimensions = origin is SKEncodedOrigin.LeftBottom or SKEncodedOrigin.RightTop;
+        var width = swapsDimensions ? source.Height : source.Width;
+        var height = swapsDimensions ? source.Width : source.Height;
+        var result = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(result);
+
+        switch (origin)
+        {
+            case SKEncodedOrigin.TopLeft:
+                break;
+            case SKEncodedOrigin.TopRight:
+                canvas.Translate(width, 0);
+                canvas.Scale(-1, 1);
+                break;
+            case SKEncodedOrigin.BottomRight:
+                canvas.Translate(width, height);
+                canvas.RotateDegrees(180);
+                break;
+            case SKEncodedOrigin.BottomLeft:
+                canvas.Translate(0, height);
+                canvas.Scale(1, -1);
+                break;
+            case SKEncodedOrigin.RightTop:
+                canvas.Translate(width, 0);
+                canvas.RotateDegrees(90);
+                break;
+            case SKEncodedOrigin.LeftBottom:
+                canvas.Translate(0, height);
+                canvas.RotateDegrees(270);
+                break;
+            default:
+                result.Dispose();
+                return null;
+        }
+
+        canvas.DrawBitmap(source, 0, 0);
+        canvas.Flush();
+        return result;
+    }
+
+    static bool HasSufficientVisualContent(SKBitmap image)
+    {
+        var background = image.GetPixel(0, 0);
         var samples = 0;
         var varied = 0;
         for (var y = 0; y < image.Height; y += 8)
@@ -216,9 +261,9 @@ public static class SalesInvoiceImagePreparation
             for (var x = 0; x < image.Width; x += 8)
             {
                 samples++;
-                var pixel = image[x, y];
-                var difference = Math.Abs(pixel.R - background.R) +
-                    Math.Abs(pixel.G - background.G) + Math.Abs(pixel.B - background.B);
+                var pixel = image.GetPixel(x, y);
+                var difference = Math.Abs(pixel.Red - background.Red) +
+                    Math.Abs(pixel.Green - background.Green) + Math.Abs(pixel.Blue - background.Blue);
                 if (difference >= 36) varied++;
             }
         }
@@ -228,28 +273,42 @@ public static class SalesInvoiceImagePreparation
         return varied >= Math.Max(3, samples / 1000);
     }
 
-    static Rectangle VerticalRegion(int width, int height, double top, double bottom)
+    static SKRectI VerticalRegion(int width, int height, double top, double bottom)
     {
         var y = Math.Clamp((int)Math.Floor(height * top), 0, height - 1);
         var end = Math.Clamp((int)Math.Ceiling(height * bottom), y + 1, height);
-        return new Rectangle(0, y, width, end - y);
+        return new SKRectI(0, y, width, end);
     }
 
-    static void CopyRegion(Image<Rgba32> source, Image<Rgba32> target, Rectangle bounds, int targetTop)
+    static SKRect ToRect(SKRectI rect) => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+    static void DrawRegion(SKCanvas canvas, SKBitmap page, SKRectI bounds, int targetTop)
     {
-        for (var y = 0; y < bounds.Height; y++)
-            for (var x = 0; x < bounds.Width; x++)
-                target[x, targetTop + y] = source[x, bounds.Y + y];
+        var source = ToRect(bounds);
+        var destination = new SKRect(0, targetTop, page.Width, targetTop + bounds.Height);
+        canvas.DrawBitmap(page, source, destination);
     }
 
-    static SalesInvoicePreparedImage Encode(
-        Image<Rgba32> page, int pageNumber, string region, Rectangle bounds)
+    static SalesInvoicePreparedImage Encode(SKBitmap page, int pageNumber, string region, SKRect bounds)
     {
-        using var crop = page.Clone(operation => operation.Crop(bounds));
-        using var stream = new MemoryStream();
-        crop.Save(stream, new PngEncoder());
+        var width = (int)bounds.Width;
+        var height = (int)bounds.Height;
+        using var crop = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(crop))
+        {
+            canvas.DrawBitmap(page, bounds, new SKRect(0, 0, width, height));
+            canvas.Flush();
+        }
+
         return new SalesInvoicePreparedImage(
-            pageNumber, region, "image/png", stream.ToArray(), crop.Width, crop.Height);
+            pageNumber, region, "image/png", EncodePng(crop), crop.Width, crop.Height);
+    }
+
+    static byte[] EncodePng(SKBitmap bitmap)
+    {
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
     }
 
     static SalesInvoiceImagePreparationResult Fallback(Stopwatch timer, string outcome)
