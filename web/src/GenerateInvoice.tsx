@@ -46,7 +46,7 @@ const msg = (e: unknown) => (e instanceof ApiError && e.status >= 500 ? 'Server 
 
 function AutoGrowTextarea({
   id, value, onChange, className, ariaLabel, placeholder, minHeight = 52, rows = 1,
-  required = false, ariaInvalid, onFocus, onBlur, autoComplete = 'off'
+  required = false, ariaInvalid, ariaDescribedBy, onFocus, onBlur, autoComplete = 'off'
 }: {
   id?: string
   value: string
@@ -58,6 +58,7 @@ function AutoGrowTextarea({
   rows?: number
   required?: boolean
   ariaInvalid?: boolean
+  ariaDescribedBy?: string
   onFocus?: () => void
   onBlur?: () => void
   autoComplete?: string
@@ -70,7 +71,7 @@ function AutoGrowTextarea({
     element.style.height = `${Math.max(minHeight, element.scrollHeight)}px`
   }, [value, minHeight])
   return <textarea id={id} ref={ref} rows={rows} className={className} aria-label={ariaLabel}
-    required={required} aria-invalid={ariaInvalid || undefined}
+    required={required} aria-invalid={ariaInvalid || undefined} aria-describedby={ariaDescribedBy}
     autoComplete={autoComplete} placeholder={placeholder} value={value}
     onChange={event => onChange(event.target.value)} onFocus={onFocus} onBlur={onBlur}
     style={{ minHeight, resize: 'none', overflowY: 'hidden' }} />
@@ -287,6 +288,10 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
       .filter(issue => issue.field === field && issue.lineIndex === lineIndex)
       .map(issue => issue.message)
       .join(' ')
+  }
+
+  function salesInvoiceFieldIssueId(field: string, lineIndex: number | null = null) {
+    return 'invoice-extraction-' + field + (lineIndex === null ? '' : '-' + (lineIndex + 1)) + '-warning'
   }
 
   function updateCapturedLine(index: number, field: 'description' | 'brand' | 'model' | 'serialNumbers' | 'hsn' | 'quantity' | 'unitPrice' | 'sellingPrice' | 'discount', value: string) {
