@@ -56,13 +56,12 @@ The currently authorized run uses `performance-only`. It must not be described a
 
 ## 6. Metrics
 
-Metrics-only output records:
+The performance-only run records:
 - per-sample/per-variant success, retries, timeout/error status and latency;
 - preparation time, image count, prepared payload bytes and provider JSON request bytes;
-- input/output tokens and estimated cost using the applicable Haiku 5.5 token tier;
-- exact-match accuracy on verified fields, description character error rate, and physical row-count accuracy;
-- unsupported values for labels adjudicated not-present/unreadable;
-- critical mismatches and whether the existing review-issue builder flags them.
+- input/output tokens and estimated cost using the applicable Haiku 5.5 token tier.
+
+Only accuracy mode records exact-match accuracy on verified fields, description character error rate, physical row-count accuracy, unsupported values for labels adjudicated not-present/unreadable, and critical mismatches/review-flag coverage.
 
 No extracted field values are written to CSV, logs, Actions summary or artifacts. Review-flag coverage is diagnostic, not proof that all silent errors are caught.
 
@@ -78,7 +77,7 @@ The workflow is manual, defaults paid authorization to false, and only runs from
 
 - Report paired per-sample differences, not only cohort averages.
 - In performance-only mode, compare operational metrics only; no crop condition can be called more accurate or more useful on extraction correctness grounds.
-- Include latency and request-payload overhead; do not accept an accuracy lift that creates unacceptable latency or payload growth.
+- Include latency and request-payload overhead. Accuracy/latency trade-offs can only be evaluated after a separately authorized accuracy-mode run.
 - For accuracy mode, keep all uncertain labels out of exact-match denominators.
 - If labels remain too sparse to score descriptions, report that limitation rather than substituting model agreement or catalogue plausibility.
 - The 11-image cohort is a development pilot. A broader independent holdout is required before claiming general accuracy improvement.
