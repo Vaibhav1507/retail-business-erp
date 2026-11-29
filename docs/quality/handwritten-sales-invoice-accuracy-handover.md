@@ -63,6 +63,13 @@ The new instrumentation can establish whether a future S10/S11 diagnostic attemp
 
 **Code changes on this branch:** `src/Rbos.Api/Application/AnthropicHaikuClient.cs`, `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`.
 **Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
+### Source-label review checkpoint — 2026-11-29
+
+The original eleven photos are available in the current conversation workspace and have been visually re-opened for a first-pass review. This is not a second human review and does not create gold labels. The encrypted benchmark manifest uses opaque S01-S11 filenames; the original camera filenames are not embedded in the manifest mapping exposed to this execution. Because the source-to-sample mapping has not been independently reconciled end-to-end, do not copy visual readings from camera filenames into the gold-label CSV as verified values.
+
+Visual review confirms the important adjudication points already flagged in the register: the Monika cohort is predominantly single-row; the sample corresponding to invoice 455 visibly has two physical product rows; S10 / invoice 468 has a printed TOTAL of ₹10,020 and a separate handwritten ₹10,000 annotation near the signature; and the S11 Anil bill shows a ₹5,000 total with a dense multi-row table. S03's date/total and the exact S10/S11 row boundaries still require careful owner review.
+
+Customer names, mobile numbers and addresses are not copied into the review notes. The gold-label CSV remains pending; uncertainty is not converted into an estimated or inferred value.
 ### Phase 1 issues and exit status
 
 1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. Two request attempts per affected sample were dispatched by the client, but client-side cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
