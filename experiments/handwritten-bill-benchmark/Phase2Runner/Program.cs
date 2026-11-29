@@ -33,7 +33,10 @@ internal static class Program
     static async Task Run(string[] args)
     {
         var imagesDir = Path.GetFullPath(Arg(args, "--images"));
-        var labelsPath = Path.GetFullPath(Arg(args, "--labels"));
+        var mode = Arg(args, "--mode", "accuracy").ToLowerInvariant();
+        if (mode is not ("accuracy" or "performance-only"))
+            throw new ArgumentException("Mode must be accuracy or performance-only.");
+        var labelsPath = mode == "accuracy" ? Path.GetFullPath(Arg(args, "--labels")) : "";
         var outputDir = Path.GetFullPath(Arg(args, "--output"));
         var runLabel = Arg(args, "--run-label", "phase2-haiku-image-variants-v1");
         var maxSpend = decimal.Parse(Arg(args, "--max-spend-usd", "3.00"), CultureInfo.InvariantCulture);
@@ -42,10 +45,14 @@ internal static class Program
             throw new InvalidOperationException("Paid benchmark calls are disabled.");
         if (maxSpend <= 0 || maxSpend > HardMaximumBudgetUsd)
             throw new InvalidOperationException("Spend cap must be between 0.01 and 3.00 USD.");
-        if (!Directory.Exists(imagesDir) || !File.Exists(labelsPath))
-            throw new FileNotFoundException("Redacted image directory or adjudicated label file is missing.");
+        if (!Directory.Exists(imagesDir))
+            throw new DirectoryNotFoundException("Redacted image directory is missing.");
+        if (mode == "accuracy" && !File.Exists(labelsPath))
+            throw new FileNotFoundException("Adjudicated label file is missing.");
 
-        var labels = LoadLabels(labelsPath);
+        // Performance-only mode deliberately makes no accuracy claim and does not
+        // load, infer, or manufacture gold labels.
+        var labels = mode == "accuracy" ? LoadLabels(labelsPath) : new List<Label>();
         var config = new ConfigurationBuilder()
             .AddEnvironmentVariables()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -157,7 +164,9 @@ internal static class Program
                 watch.Stop();
 
                 requestId = response?.RequestId ?? requestId;
-                var score = response is null ? Score.Empty : ScoreExtraction(sampleId, response.Extraction, labels);
+                var score = response is null || mode == "performance-only"
+                    ? Score.Empty
+                    : ScoreExtraction(sampleId, response.Extraction, labels);
                 var inputTokens = response?.InputTokens ?? 0;
                 var outputTokens = response?.OutputTokens ?? 0;
                 var over100k = inputTokens > 100_000;
@@ -177,9 +186,9 @@ internal static class Program
             if (stoppedForBudget) break;
         }
 
-        await File.WriteAllTextAsync(Path.Combine(outputDir, "phase2-metrics.csv"), ToCsv(rows), Encoding.UTF8);
+        await File.WriteAllTextAsync(Path.Combine(outputDir, "phase2-metrics.csv"), ToCsv(rows, mode), Encoding.UTF8);
         await File.WriteAllTextAsync(Path.Combine(outputDir, "summary.md"),
-            BuildSummary(runLabel, client.Model, rows, budget, stoppedForBudget), Encoding.UTF8);
+            BuildSummary(mode, runLabel, client.Model, rows, budget, stoppedForBudget), Encoding.UTF8);
         Console.WriteLine($"Completed {rows.Count}/66 sample-variant rows. Metrics only; no extracted values persisted.");
         Console.WriteLine($"Reserved request exposure: {budget.ReservedUsd:0.0000} USD; returned-usage estimate: {budget.ReportedUsd:0.000000} USD.");
     }
@@ -386,13 +395,18 @@ internal static class Program
             ? "\""+value.Replace("\"","\"\"")+"\"" : value;
     }
 
-    static string ToCsv(List<ResultRow> rows)
+    static string ToCsv(List<ResultRow> rows, string mode)
     {
         var b=new StringBuilder();
         b.AppendLine("sample_id,variant,run_order,status,attempts,preparation_ms,provider_ms,total_ms,image_count,payload_bytes,source_bytes,request_body_bytes,input_tokens,output_tokens,reported_cost_estimate_usd,verified_fields_scored,verified_fields_exact,description_cer,gold_rows,predicted_rows,row_count_exact,unsupported_value_count,critical_error_count,critical_error_flagged_count,stop_reason,error_type,http_status,request_id");
         foreach(var r in rows)
         {
-            var values=new object?[]{r.Sample,r.Variant,r.Order,r.Status,r.Attempts,r.PrepMs,r.ProviderMs,r.TotalMs,r.ImageCount,r.PayloadBytes,r.SourceBytes,r.RequestBytes,r.InputTokens,r.OutputTokens,r.Cost,r.Verified,r.Exact,r.Cer?.ToString("0.0000",CultureInfo.InvariantCulture),r.GoldRows,r.PredictedRows,r.RowExact,r.Unsupported,r.Critical,r.Flagged,r.StopReason,r.ErrorType,r.HttpStatus,r.RequestId};
+            var values=new List<object?> {r.Sample,r.Variant,r.Order,r.Status,r.Attempts,r.PrepMs,r.ProviderMs,r.TotalMs,r.ImageCount,r.PayloadBytes,r.SourceBytes,r.RequestBytes,r.InputTokens,r.OutputTokens,r.Cost};
+            if (mode == "accuracy")
+                values.AddRange(new object?[]{r.Verified,r.Exact,r.Cer?.ToString("0.0000",CultureInfo.InvariantCulture),r.GoldRows,r.PredictedRows,r.RowExact,r.Unsupported,r.Critical,r.Flagged});
+            else
+                values.AddRange(Enumerable.Repeat<object?>(null, 9));
+            values.AddRange(new object?[]{r.StopReason,r.ErrorType,r.HttpStatus,r.RequestId});
             b.AppendLine(string.Join(",",values.Select(x=>Escape(Convert.ToString(x,CultureInfo.InvariantCulture)))));
         }
         return b.ToString();
@@ -405,11 +419,12 @@ internal static class Program
         return values[Math.Clamp((int)Math.Ceiling(p*values.Length)-1,0,values.Length-1)];
     }
 
-    static string BuildSummary(string label,string model,List<ResultRow> rows,SpendGuard budget,bool stopped)
+    static string BuildSummary(string mode,string label,string model,List<ResultRow> rows,SpendGuard budget,bool stopped)
     {
         var b=new StringBuilder();
         b.AppendLine("# RBOS Phase 2 — Haiku image-input benchmark");
         b.AppendLine();
+        b.AppendLine($"- Mode: {mode}");
         b.AppendLine($"- Run: {label}");
         b.AppendLine($"- Model: {model}");
         b.AppendLine($"- Prompt/schema: {SalesInvoiceCaptureService.ExtractionPromptVersion} / {SalesInvoiceCaptureService.ExtractionSchemaVersion}");
@@ -419,8 +434,18 @@ internal static class Program
         b.AppendLine($"- Spend guard: {budget.Max:0.00} USD cap; {budget.Reserved:0.0000} USD reserved exposure; {budget.Reported:0.000000} USD estimated from returned token usage.");
         b.AppendLine("- Timed-out requests may have incurred usage not returned by the API; returned-usage estimate is not a billing statement.");
         b.AppendLine();
-        b.AppendLine("| Variant | Success | Other | Median total ms | P95 total ms | Avg payload bytes | Avg request bytes | Input tokens | Output tokens | Usage estimate USD | Verified exact | Description CER | Row count exact | Unsupported | Critical mismatches (flagged) |");
-        b.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        if (mode == "performance-only")
+        {
+            b.AppendLine("**Performance-only run:** no gold labels were loaded and no accuracy, exact-match, description CER, row-count accuracy, unsupported-value, or critical-error conclusions are produced.");
+            b.AppendLine();
+            b.AppendLine("| Variant | Success | Other | Median total ms | P95 total ms | Avg payload bytes | Avg request bytes | Input tokens | Output tokens | Usage estimate USD |");
+            b.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        }
+        else
+        {
+            b.AppendLine("| Variant | Success | Other | Median total ms | P95 total ms | Avg payload bytes | Avg request bytes | Input tokens | Output tokens | Usage estimate USD | Verified exact | Description CER | Row count exact | Unsupported | Critical mismatches (flagged) |");
+            b.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        }
         foreach(var variant in Enum.GetValues<SalesInvoiceImageVariant>())
         {
             var group=rows.Where(x=>x.Variant==variant.ToString()).ToArray();
@@ -433,11 +458,16 @@ internal static class Program
             var payload=ok.Select(x=>(double)x.PayloadBytes).ToArray();
             var request=ok.Where(x=>x.RequestBytes>0).Select(x=>(double)x.RequestBytes).ToArray();
             var cer=group.Where(x=>x.Cer.HasValue).Select(x=>x.Cer!.Value).ToArray();
-            b.AppendLine($"| {variant} | {ok.Length}/{group.Length} | {group.Length-ok.Length} | {Percentile(times,.50)?.ToString("0",CultureInfo.InvariantCulture)??"n/a"} | {Percentile(times,.95)?.ToString("0",CultureInfo.InvariantCulture)??"n/a"} | {(payload.Length==0?"n/a":payload.Average().ToString("0",CultureInfo.InvariantCulture))} | {(request.Length==0?"n/a":request.Average().ToString("0",CultureInfo.InvariantCulture))} | {group.Sum(x=>x.InputTokens)} | {group.Sum(x=>x.OutputTokens)} | {group.Sum(x=>x.Cost):0.000000} | {(verified==0?"n/a":$"{exact}/{verified} ({(double)exact/verified:P1})")} | {(cer.Length==0?"n/a":cer.Average().ToString("0.0000",CultureInfo.InvariantCulture))} | {(rowScored.Length==0?"n/a":$"{rowExact}/{rowScored.Length}")} | {group.Sum(x=>x.Unsupported)} | {critical} ({flagged} flagged) |");
+            var performanceCells = $"| {variant} | {ok.Length}/{group.Length} | {group.Length-ok.Length} | {Percentile(times,.50)?.ToString("0",CultureInfo.InvariantCulture)??"n/a"} | {Percentile(times,.95)?.ToString("0",CultureInfo.InvariantCulture)??"n/a"} | {(payload.Length==0?"n/a":payload.Average().ToString("0",CultureInfo.InvariantCulture))} | {(request.Length==0?"n/a":request.Average().ToString("0",CultureInfo.InvariantCulture))} | {group.Sum(x=>x.InputTokens)} | {group.Sum(x=>x.OutputTokens)} | {group.Sum(x=>x.Cost):0.000000}";
+            if (mode == "performance-only") b.AppendLine(performanceCells + " |");
+            else b.AppendLine(performanceCells + $" | {(verified==0?"n/a":$"{exact}/{verified} ({(double)exact/verified:P1})")} | {(cer.Length==0?"n/a":cer.Average().ToString("0.0000",CultureInfo.InvariantCulture))} | {(rowScored.Length==0?"n/a":$"{rowExact}/{rowScored.Length}")} | {group.Sum(x=>x.Unsupported)} | {critical} ({flagged} flagged) |");
         }
         b.AppendLine();
         b.AppendLine("## Interpretation guardrails");
-        b.AppendLine("- Only labels marked verified after two independent reviews are scored. Pending, uncertain, unreadable and not-present labels are not positive ground truth.");
+        if (mode == "performance-only")
+            b.AppendLine("- This run measures operational performance only. It cannot establish extraction accuracy or whether any variant is more correct.");
+        else
+            b.AppendLine("- Only labels marked verified after two independent reviews are scored. Pending, uncertain, unreadable and not-present labels are not positive ground truth.");
         b.AppendLine("- Compare crop variants primarily against full-page-only. Original-only is the redacted-source baseline.");
         b.AppendLine("- Provider agreement and model confidence are not ground-truth accuracy.");
         b.AppendLine("- The 11-image pilot is too small for broad statistical claims; report paired per-sample outcomes.");
