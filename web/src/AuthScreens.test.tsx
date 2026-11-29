@@ -141,7 +141,7 @@ describe('Dhandha Mitra authentication screens', () => {
     await user.click(screen.getByRole('button', { name: 'Digit 3' }))
     expect(pin).toHaveValue('123')
 
-    expect(screen.getByRole('button', { name: 'Backspace' })).toHaveTextContent('Back')
+    expect(screen.getByRole('button', { name: 'Backspace' })).toHaveTextContent('⌫')
     await user.click(screen.getByRole('button', { name: 'Backspace' }))
     expect(pin).toHaveValue('12')
     await user.click(screen.getByRole('button', { name: 'Clear PIN field' }))
