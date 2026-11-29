@@ -37,7 +37,7 @@
   - Footer/totals: 62–100%.
 - The overlaps are intentionally generous and are not template-specific boundaries. The full page remains in every prepared variant so wrapped rows or fields near crop edges can be recovered from context.
 - A stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge.
-- The same prepared image set is built once per upload and shared with enabled readers. Existing provider selection order remains Haiku → Gemini → Groq; shadow readers remain feature-flagged.
+- Preparation is built once per upload. Haiku and Gemini receive the full-page image plus the three individual regions; Groq receives the full page plus the stacked region overview to stay within its image-count limit. Existing provider selection order remains Haiku → Gemini → Groq; shadow readers remain feature-flagged.
 - The preparation result exposes deterministic selectors for original-only, full-page-only, full+header, full+table, full+footer, and full+all-regions benchmark variants.
 
 ### Safety and processing decisions
