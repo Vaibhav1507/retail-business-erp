@@ -255,3 +255,52 @@ Before Phase 2 implementation:
 13. Update this handover with exact branch/commit, files changed, test results, benchmark sample IDs, comparison results, risks and the chosen image-preparation settings. Do not merge or deploy without separate authorization.
 
 **Phase 2 acceptance:** the complete-page-plus-regions pipeline must be deterministic, preserve the original evidence, have reproducible benchmark comparisons and show measured benefit without a material increase in silent errors. If no improvement is demonstrated, retain the simpler full-page path and document the evidence.
+
+
+## 11. Live execution checkpoint — 2026-11-29
+
+### Repository state verified
+
+- Current `main`: `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`.
+- Current Phase 1 branch head: `389f1fa59daf2ed7ac16370797e136383696712c`.
+- The feature branch is 11 commits ahead of `main`, zero commits behind; its Phase 1 code commit remains `9e366144d838b46baba11120c54945b9c2a6e403`, followed by handover-only updates.
+- No PR exists for this branch. No CI, merge, deployment, production configuration change or provider request was initiated.
+- PRs #125, #126 and #127 are merged into current `main`. PR #126 records the owner's approval of Gemini Developer API Free Tier data-use terms for the experiment and the enabled repository shadow flag. The actual Google AI Studio account tier, model entitlement and quota are still unverified; repository appsettings is not proof of production Cloud Run configuration.
+
+### Benchmark source availability and existing automation
+
+- A recursive Git tree inspection found no S01–S11 source photographs or benchmark image archive in the repository. The only invoice-like image under Git is the unrelated E2E fixture `web/e2e/test-invoice.png`; it is not the handwritten source corpus.
+- The current Project/conversation/Library file search did not locate the S01–S11 originals. A printed purchase tax invoice PDF was found but is outside the customer handwritten-sales-bill benchmark and was not used.
+- The corpus document and source-review document describe 11 historical photos and seven old app comparisons, but every source transcription is provisional; none is independently adjudicated gold truth. The old source-review note that photos were re-uploaded in the 2026-11-28 conversation does not make those bytes available in this execution.
+- No new samples were invented, and no source images or PII were added to Git.
+- The existing `.github/workflows/handwritten-bill-model-benchmark.yml` is not an acceptable Phase 1 baseline as-is: it downloads exactly 11 samples, runs Haiku 5.5 followed by Gemini 3.8 Flash sequentially, and its manual input explicitly authorises up to 22 paid requests. Current `main` instead uses the shared Gemini Hydrogen model for the shadow reader. The workflow produces extracted-field/metrics artifacts with seven-day retention; that is not an approved secure replay store. It was not run.
+
+### Phase 1 implementation and evidence status
+
+- The existing Phase 1 branch code adds Anthropic input/base64/request-body byte telemetry, stop-reason/token capture, safe HTTP diagnostics, a preflight guard for base64-encoded images above 10,000,000 bytes, prompt/schema identifiers, provider statuses/selection, retry/timeout outcomes, timings and final validation-state logging.
+- The existing inexpensive deterministic review checks were confirmed in the service. They warn on selected missing/implausible/inconsistent fields and do not silently correct values or bypass the normal sale-posting gate.
+- Gemini and Groq clients already emit token-usage logs, but the service does not consolidate all provider attempt metadata into one immutable, extraction-correlated replay record. No raw-response persistence, image width/height telemetry, secure replay store, retention/deletion enforcement, dated cost calculator or full benchmark report is implemented.
+- The 10,000,000-byte base64 preflight makes an image-size rejection deterministic, but dimensions are not inspected. No historic Anthropic request IDs/logs were available to prove the cause of the reported historical HTTP 400s.
+- Static inspection shows the second internal Haiku attempt timeout is classified as a provider timeout when the original caller request has not been cancelled, allowing the existing fallback selector to proceed. The regression test for transient first-attempt failure followed by second-attempt timeout was added but has not been executed; this is not yet runtime proof.
+- Focused tests were added/updated on the branch, but they have not been executed. A local repository checkout/.NET test runtime was not available through this execution environment. CI was deliberately not triggered under the programme rule.
+- No Haiku-only or fallback baseline numbers are available. No provider call was made.
+
+### Privacy and approval gates
+
+- The 90-day derived-data/raw-response retention stated earlier in this handover remains a proposal, not an approved retention policy. Do not persist raw responses until the owner/business retention decision, encryption, least-privilege access, audit trail and deletion capability are approved and verified.
+- PR #126 documents approval of Gemini Free Tier data-use terms for the experiment; actual account tier, model access and quota still need verification in Google AI Studio before assuming zero-cost or making live calls.
+- No paid model call, provider smoke test or production customer-data transmission was made in this checkpoint.
+
+### Phase 1 exit decision
+
+**Phase 1 remains in progress and has not met its exit criteria. Phase 2 image-processing implementation and accuracy tuning must not start yet.**
+
+The remaining evidence gates are:
+1. Make the S01–S11 source images available again in a private, access-controlled location and add enough representative, lawfully shareable bills to reach 50–100 total samples.
+2. Redact provider copies; complete two independent human labels plus adjudication; freeze the stratified 80/20 development/holdout split before tuning. Keep the holdout labels hidden until Phase 5.
+3. Approve the raw-response/derived-data retention and deletion policy, then implement and review an encrypted, tenant/access-scoped replay store. Until then raw response storage stays disabled.
+4. Complete image dimension metadata and join each extraction's provider attempts, effective model/config, usage, result and validation state to an opaque source-document/trace ID without putting content in ordinary logs.
+5. Execute the focused unit tests locally (and record exact commands/results); do not run CI unless separately requested.
+6. Replace or revise the legacy 11-sample benchmark workflow only after the dataset and provider-account gates are satisfied. Capture a reproducible Haiku-primary baseline separately from any fallback-selected results.
+
+Do not claim accuracy, reliability closure or Phase 1 completion until those gates have evidence.
