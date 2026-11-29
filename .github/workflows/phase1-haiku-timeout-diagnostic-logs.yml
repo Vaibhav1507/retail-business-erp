@@ -1,12 +1,13 @@
 name: Phase 1 S10-S11 Haiku timeout diagnostic logs
 
 on:
-  push:
-    branches:
-      - experiment/phase1-s10-s11-timeout-diagnostic-logs-20261129
-    paths:
-      - ".github/workflows/phase1-haiku-timeout-diagnostic-logs.yml"
-      - "tests/Rbos.UnitTests/AnthropicHaikuPilotIntegrationTests.cs"
+  workflow_dispatch:
+    inputs:
+      confirm_live_paid_calls:
+        description: One-off S10/S11 Haiku timeout diagnostics only (US$0.68 cap for this run)
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +18,7 @@ concurrency:
 
 jobs:
   diagnose:
+    if: ${{ inputs.confirm_live_paid_calls == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
