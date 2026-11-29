@@ -1,3 +1,5 @@
+> **Historical note (2026-11-29):** The handwritten review UI requirements in this document are superseded by [the compact pre-V2 review restoration contract](./handwritten-sales-invoice-review-simplification.md), implemented in PR #124. Use that document for current review controls, field order and interaction. This note remains applicable for import-callout wrapping, automatic description growth and feedback placement; older review-table wording and unchecked acceptance items below are historical, not current requirements.
+
 # Create Invoice — handwritten bill import UX refinement
 
 **Status:** Focused follow-up to the existing Create Invoice implementation; not a redesign.
