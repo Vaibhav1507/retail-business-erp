@@ -23,7 +23,7 @@
 ## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
 
 **Working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Implementation status:** source changes staged; CI and controlled provider benchmark pending  
+**Implementation status:** implemented on the feature branch; latest-code CI build and backend unit tests passed, PostgreSQL integration and container-build jobs still running; provider benchmark pending  
 **Merge/deployment status:** not merged; not deployed
 
 ### Scope delivered in source
@@ -37,7 +37,6 @@
   - Footer/totals: 62–100%.
 - The overlaps are intentionally generous and are not template-specific boundaries. The full page remains in every prepared variant so wrapped rows or fields near crop edges can be recovered from context.
 - When the Groq shadow reader is enabled, a stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge. The overview is not built when Groq shadow is disabled.
-- Preparation is built once per upload. Haiku and Gemini receive the full-page image plus the three individual regions; Groq receives the full page plus the stacked region overview to stay within its image-count limit. Existing provider selection order remains Haiku → Gemini → Groq; shadow readers remain feature-flagged.
 - The preparation result exposes deterministic selectors for original-only, full-page-only, full+header, full+table, full+footer, and full+all-regions benchmark variants.
 
 ### Safety and processing decisions
@@ -67,14 +66,18 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 - `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs` — one-time preparation and shared prepared inputs to the existing providers; privacy-safe preparation telemetry.
 - `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared image blocks for raster and rendered PDF pages; the original PDF remains only in tenant-scoped evidence storage when preparation succeeds.
 - `src/Rbos.Api/Application/GroqVisionClient.cs` — retains the existing three-image batching for other invoice callers; prepared sales-invoice requests explicitly opt into paired full-page/region-overview batches.
+- `src/Rbos.Api/Application/PdfPageReader.cs` — exposes page dimensions so the image-preparation stage can reject unsafe 200-DPI PDF renders before native rendering.
 - `src/Rbos.Api/Rbos.Api.csproj` — explicit SkiaSharp reference, reusing the existing PDFtoImage rendering stack for cross-platform image decode, orientation and lossless crop encoding.
 - `tests/Rbos.UnitTests/SalesInvoiceImagePreparationTests.cs` — region geometry, variants, fallback and cancellation tests.
 - `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs` — verifies full-page and supplemental crop blocks are sent without resending the raster original.
+- `tests/Rbos.UnitTests/GroqVisionClientTests.cs` — verifies paired batching is opt-in for prepared sales-invoice pages and the existing three-image default remains intact.
 
 ### Validation status
 
 - Source-level integration and handover updates are staged on the feature branch.
-- CI run #46258038489 on the prior implementation head passed the frontend job and solution build; backend unit tests and PostgreSQL integration were still running when the incremental PDF memory-bound improvement was added. A fresh full CI run is required for the latest head.
+- CI run [#46258199741](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258199741) passed all jobs on the earlier incremental-PDF implementation head: 227 backend unit tests, 191 PostgreSQL integration tests, frontend pipeline and deployment-container build.
+- Latest-code CI run [#46258432455](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258432455), on code commit `b5f11a9bf1f5f7622228d1ff158db31afce95650`, has passed frontend, solution build and backend unit tests. PostgreSQL integration tests and deployment-container build were still running at this handover update. This run includes the PDF page-dimension preflight, incremental rendering, scoped Groq pairing and Groq pairing test.
+- The separate handwritten dataset-code tests passed; the encrypted-image decrypt/verification step was skipped. No raw image data was exposed by CI.
 - Provider benchmark has not been run; no paid model calls were made.
 - Merge, deployment and production validation have not occurred.
 
@@ -92,9 +95,9 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 **Status:** Phase 1 closed by owner acceptance; Phase 2 image-preparation implementation staged on a feature branch, pending CI and controlled benchmark  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
-**Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
-**Latest working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
-**Latest working branch head before this handover update:** `c88e1687d6248aa34f4998674ae7aba9d78fc98b`  
+**Current `main`:** `1dde72719ea82490ae3eb256490c48c80bb5a418` (PR #132 Phase 1 close-out merged)  
+**Latest working branch:** `feature/phase2-sales-invoice-image-preparation`  
+**Latest working branch head before this handover update:** `a7f9253b40433201987d7f06b32d65fbde638ddb`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
