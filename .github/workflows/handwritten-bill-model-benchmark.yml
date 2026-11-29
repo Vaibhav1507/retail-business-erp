@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       authorize_paid_benchmark_calls:
-        description: Authorize up to 132 Haiku requests with a 3.00 USD reserved-exposure cap
+        description: Authorize the performance-only Haiku pilot (up to 132 requests; 3.00 USD reserved-exposure hard cap)
         required: true
         type: boolean
         default: false
@@ -17,7 +17,7 @@ on:
         description: Label for this benchmark run
         required: true
         type: string
-        default: phase2-haiku-image-variants-v1
+        default: phase2-haiku-performance-only-v1
 
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
             --input /tmp/rbos-handwritten-bills \
             --output /tmp/rbos-redacted-bills
           test "$(find /tmp/rbos-redacted-bills -maxdepth 1 -type f -name 'S*.png' | wc -l)" -eq 11
-      - name: Run Haiku-only six-variant benchmark
+      - name: Run Haiku-only six-variant performance pilot
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           BENCHMARK_PAID_CALLS_AUTHORIZED: "true"
