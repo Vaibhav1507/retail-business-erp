@@ -136,11 +136,12 @@ The new instrumentation was executed in the two diagnostic workflows listed abov
 **Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
 ### Current branch validation checkpoint — 2026-11-29
 
-- Added privacy-safe pre-header and response-body timing/classification in AnthropicHaikuClient and focused tests for cancellation before headers, transport failure before headers and successful response timing.
-- Changed files: `src/Rbos.Api/Application/AnthropicHaikuClient.cs` and `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`; result and execution ledger also updated.
-- The code compiled; the S10/S11 diagnostic integration test ran in #46233256629 (harness passed, extraction timed out) and the focused `AnthropicHaikuClientTests` suite passed 9/9 in #46233527562 and #46233622788. No general `rbos-ci` workflow was triggered.
-- Owner-side focused test command: `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
-- Two explicit S10/S11 diagnostic runs were made after the original pilot (8 request attempts total); US$0.64 cumulative budget was reserved, actual provider charge is unknown because no usage was returned. No production config changes, merge or deployment resulted.
+- Added privacy-safe pre-header and response-body timing/classification in `AnthropicHaikuClient` and focused tests for cancellation before headers, pre-header network failure without exception-message leakage and successful response timing.
+- Added a capped S10/S11-only diagnostic selector; the test runner emits only sample IDs and safe HTTP phase metadata. It no longer buffers the response body in the spend guard.
+- The S10/S11 live diagnostic was executed twice (#46233039329 and #46233256629). All four attempts in the instrumented run were cancelled before headers at approximately 12 seconds. DNS/TCP/TLS and a synthetic invalid-key Messages route were fast in no-cost runs #46233527562/#46233622788. No valid authenticated image request returned headers or a request ID, so the remaining provider-path cause is not proven.
+- `AnthropicHaikuClientTests` passed 9/9 in #46233527562 and #46233622788. `HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback` passed 1/1 in #46234365741. The final combined focused run #46234508422 passed 10/10 after cleanup changes to the pilot runner and stop-reason nullability. No general `rbos-ci` workflow was run.
+- Two extra S10/S11 diagnostic runs dispatched 8 requests and reserved US$0.64 cumulatively against the user-approved additional US$1.00 maximum. The actual charges for timed-out requests are unknown because no usage data was returned. No further paid calls are planned.
+- No production config change, merge, migration or deployment resulted.
 
 ### Source-label review checkpoint — 2026-11-29
 
@@ -151,8 +152,8 @@ Visual review confirms the important adjudication points already flagged in the 
 Customer names, mobile numbers and addresses are not copied into the review notes. The gold-label CSV remains pending; uncertainty is not converted into an estimated or inferred value.
 ### Phase 1 issues and exit status
 
-1. **Reliability finding:** S10/S11 each reproduced two timeouts. The new trace confirms all four instrumented attempts were cancelled before response headers after approximately 12 seconds. This rules out response-body parsing/JSON schema as the failure stage, but cannot distinguish DNS/TCP/TLS, upload, intermediary or server wait. No HTTP status, request ID or token usage was returned. Do not infer a 400 or provider-side cause.
-2. **Gold labels:** all 11 remain pending. Independently transcribe all fields and physical rows, adjudicating S03's date/total and S10/S11 row counts and numeric values. Keep genuinely ambiguous/unreadable fields out of exact-match scoring. Do not use model output as ground truth.
+1. **Reliability finding:** S10/S11 each reproduced two timeouts. All four instrumented attempts were cancelled before response headers after approximately 12 seconds. Basic runner DNS/TCP/TLS and a synthetic invalid-key Messages POST are fast; the exact cause inside the authenticated image Messages path remains unproven. There was no HTTP status, request ID or token usage. Do not infer a 400 or an Anthropic server-side root cause.
+2. **Gold labels:** the 203-entry first-pass draft has 80 pending, 81 uncertain and 42 not-present entries; none is verified. Independent owner/second-reviewer transcription and adjudication remain required, especially S03's date, S10's 14-row first-pass count and S11's row boundaries/amounts. Keep genuinely ambiguous/unreadable fields out of exact-match scoring. Do not use model output as gold truth.
 3. **Accuracy:** not scoreable. The 11-image cohort is the user-approved pilot, not statistically representative and not a holdout. The programme's 50–100 target remains aspirational for future statistical confidence; it is not a prerequisite for running this existing pilot.
 4. **Secure replay:** no access-controlled raw-response replay store, audit/retention controls or verified deletion workflow exists. Raw model outputs were not retained. Do not introduce raw response logging or CI artifacts as a shortcut.
 5. **Telemetry/cost:** the 11-image pilot recorded successful-response token usage. The two S10/S11 diagnostic reruns reserved US$0.64 cumulatively against the approved additional US$1.00 cap; no usage was returned for the eight timed-out attempts, so actual charges are unknown.
