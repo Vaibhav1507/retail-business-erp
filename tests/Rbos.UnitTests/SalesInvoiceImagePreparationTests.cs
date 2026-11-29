@@ -58,6 +58,16 @@ public sealed class SalesInvoiceImagePreparationTests
     }
 
     [Fact]
+    public void Prepare_GroqOverview_UsesFallbackWhenCombinedRegionsExceedPixelBudget()
+    {
+        var result = SalesInvoiceImagePreparation.Prepare("image/png", LargeInvoiceLikePng());
+
+        Assert.True(result.UsedFallback);
+        Assert.Empty(result.Images);
+        Assert.Equal("region_overview_pixels_out_of_bounds", result.Outcome);
+    }
+
+    [Fact]
     public void Prepare_UnsupportedInput_UsesSafeFallback()
     {
         var result = SalesInvoiceImagePreparation.Prepare("text/plain", [1, 2, 3]);
@@ -102,6 +112,19 @@ public sealed class SalesInvoiceImagePreparationTests
         using var bitmap = CreateWhiteBitmap();
         for (var y = 32; y < 160; y += 16)
             for (var x = 24; x < 96; x += 16)
+                bitmap.SetPixel(x, y, new SKColor(20, 20, 20, 255));
+        return Encode(bitmap);
+    }
+
+    static byte[] LargeInvoiceLikePng()
+    {
+        const int width = 3500;
+        const int height = 2400;
+        using var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(bitmap))
+            canvas.Clear(SKColors.White);
+        for (var y = 32; y < height; y += 16)
+            for (var x = 24; x < width; x += 16)
                 bitmap.SetPixel(x, y, new SKColor(20, 20, 20, 255));
         return Encode(bitmap);
     }

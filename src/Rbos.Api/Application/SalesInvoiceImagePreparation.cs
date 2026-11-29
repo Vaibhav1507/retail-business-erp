@@ -44,6 +44,7 @@ public static class SalesInvoiceImagePreparation
     public const long MaxPreparedPayloadBytes = 12 * 1024 * 1024;
     public const int MaxPreparedPages = 24;
     public const int PdfRenderDpi = 200;
+    static readonly SKSamplingOptions PixelExactSampling = new(SKFilterMode.Nearest);
 
     /// <summary>
     /// Selects deterministic image-input variants for same-sample benchmark runs.
@@ -183,6 +184,8 @@ public static class SalesInvoiceImagePreparation
                     var overviewHeight = headerBounds.Height + tableBounds.Height + footerBounds.Height;
                     if (overviewHeight > MaxDecodedDimension)
                         return Fallback(timer, "region_overview_dimensions_out_of_bounds");
+                    if ((long)page.Width * overviewHeight > MaxDecodedPixels)
+                        return Fallback(timer, "region_overview_pixels_out_of_bounds");
                     using var overview = new SKBitmap(page.Width, overviewHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
                     using (var canvas = new SKCanvas(overview))
                     {
@@ -270,7 +273,7 @@ public static class SalesInvoiceImagePreparation
                 return null;
         }
 
-        canvas.DrawBitmap(source, 0, 0);
+        canvas.DrawBitmap(source, 0, 0, PixelExactSampling);
         canvas.Flush();
         return result;
     }
@@ -310,7 +313,7 @@ public static class SalesInvoiceImagePreparation
     {
         var source = ToRect(bounds);
         var destination = new SKRect(0, targetTop, page.Width, targetTop + bounds.Height);
-        canvas.DrawBitmap(page, source, destination);
+        canvas.DrawBitmap(page, source, destination, PixelExactSampling);
     }
 
     static SalesInvoicePreparedImage Encode(SKBitmap page, int pageNumber, string region, SKRect bounds)
@@ -320,7 +323,7 @@ public static class SalesInvoiceImagePreparation
         using var crop = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
         using (var canvas = new SKCanvas(crop))
         {
-            canvas.DrawBitmap(page, bounds, new SKRect(0, 0, width, height));
+            canvas.DrawBitmap(page, bounds, new SKRect(0, 0, width, height), PixelExactSampling);
             canvas.Flush();
         }
 

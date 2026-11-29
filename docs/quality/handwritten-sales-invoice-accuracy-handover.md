@@ -23,7 +23,7 @@
 ## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
 
 **Working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Implementation status:** implemented on the feature branch; full CI passed on the complete Phase 2 code; controlled provider benchmark pending  
+**Implementation status:** image-preparation implementation complete on the feature branch; final hardening and CI revalidation in progress; controlled provider benchmark pending  
 **Merge/deployment status:** not merged; not deployed
 
 ### Scope delivered in source
@@ -46,6 +46,7 @@
 - Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7,000,000 bytes each (keeping base64 image blocks below the existing Anthropic per-image guard); the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 pages, their physical dimensions are checked against the 200-DPI render size before native rendering, and pages are rendered one at a time rather than retaining all rendered page bitmaps/PNGs concurrently. Unsafe or unsupported inputs fall back to the existing original-input provider path.
 - If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
 - No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
+- Bitmap copies now specify nearest-neighbour sampling explicitly, matching the prior pixel-preserving behaviour while removing the three deprecated draw overloads from this component. The optional Groq stacked overview is rejected before allocation if its combined pixel area would exceed the existing 12-megapixel decode budget.
 
 ### Benchmark and evidence status
 
@@ -81,6 +82,13 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 - Provider benchmark has not been run; no paid model calls were made.
 - Merge, deployment and production validation have not occurred.
 
+### Engineering closure checkpoint — 2026-11-29
+
+- The Phase 2 implementation scope is complete: full-page context plus overlapping header/table/footer derivatives, safe original-input fallback, bounded incremental PDF handling, provider-specific image assembly, deterministic input-variant selectors and focused unit/contract coverage.
+- A final code-review hardening pass adds an explicit pixel-area limit for the stacked Groq overview and replaces the new component's deprecated bitmap draw overloads with explicit nearest-neighbour sampling. A regression test covers the overview pixel-budget fallback.
+- **Evidence boundary:** the 203-entry draft label set still has zero independently verified entries. No provider benchmark or paid model call has been run. Therefore measured extraction-accuracy benefit, row-completeness benefit and non-regression in silent errors remain unknown.
+- **Closure decision:** treat Phase 2 engineering implementation as complete once the final code CI is green. Do not call the overall accuracy-improvement phase benchmark-validated or fully closed until independent source-label adjudication and controlled same-sample comparisons are completed. Keep PR #133 in draft until that evidence gate is met or the owner explicitly accepts deferring it. No merge, deployment or production validation is implied.
+
 ### Phase 3 handover instructions
 
 1. Phase 2 CI is green. Before any provider benchmark, use the exact S01–S11 sample set and independently adjudicate ground truth; do not use the encrypted source archive or draft labels as if they were verified.
@@ -92,12 +100,12 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
-**Status:** Phase 1 closed by owner acceptance; Phase 2 image-preparation implementation staged on a feature branch, pending CI and controlled benchmark  
+**Status:** Phase 1 closed by owner acceptance; Phase 2 engineering implementation complete on PR #133, with controlled image-input benchmark pending independent label adjudication  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `1dde72719ea82490ae3eb256490c48c80bb5a418` (PR #132 Phase 1 close-out merged)  
 **Latest working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Latest working branch head before this handover update:** `094c2fed83ac69e160a5fae0955aefdc2ab95085`  
+**Latest working branch head before this handover update:** `10b3ab3466a700634d99f9166a22a6525ee6cf64`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
