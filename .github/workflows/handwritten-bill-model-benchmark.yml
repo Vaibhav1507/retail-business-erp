@@ -73,7 +73,7 @@ jobs:
           dotnet run --no-build --configuration Release \
             --project experiments/handwritten-bill-benchmark/Phase2Runner/Phase2Runner.csproj -- \
             --images /tmp/rbos-redacted-bills \
-            --labels docs/quality/handwritten-sales-bill-first-pass-label-review-2026-11-29.csv \
+            --mode performance-only \
             --output /tmp/rbos-phase2-results \
             --max-spend-usd "$MAX_SPEND_USD" \
             --run-label "$RUN_LABEL"
@@ -83,7 +83,7 @@ jobs:
           if [ -f /tmp/rbos-phase2-results/summary.md ]; then
             cat /tmp/rbos-phase2-results/summary.md >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "No benchmark summary produced. Check the failed step; no model call occurs until the runner validates two-reviewer labels." >> "$GITHUB_STEP_SUMMARY"
+            echo "No benchmark summary produced. Check the failed step. Performance-only mode does not load gold labels or make accuracy claims." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Remove all decrypted, redacted and result files
         if: always()
