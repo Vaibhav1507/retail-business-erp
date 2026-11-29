@@ -130,6 +130,15 @@ public sealed class AnthropicHaikuPilotIntegrationTests
                 timer.Stop();
 
                 var logMessages = messages.ToArray();
+                foreach (var diagnostic in logMessages.Where(IsSafeHttpPhaseDiagnostic))
+                {
+                    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        eventName = "ANTHROPIC_HTTP_PHASE_DIAGNOSTIC",
+                        sampleId,
+                        detail = diagnostic
+                    }));
+                }
                 var value = result.Value is null ? null : System.Text.Json.JsonSerializer.SerializeToNode(result.Value) as JsonObject;
                 var extraction = value?["extraction"] as JsonObject;
                 var lines = extraction?["lines"] as JsonArray ?? [];
@@ -241,6 +250,14 @@ public sealed class AnthropicHaikuPilotIntegrationTests
         Assert.True(budgetHandler.ReservedUsd <= spendCapUsd, "The live pilot exceeded its conservative reserved spend cap.");
         Assert.True(budgetHandler.RequestCount <= (timeoutDiagnostic ? 4 : 22), "The live pilot exceeded its maximum request count.");
     }
+
+    static bool IsSafeHttpPhaseDiagnostic(string message) =>
+        message.Contains("Anthropic Messages response headers received.", StringComparison.Ordinal) ||
+        message.Contains("Anthropic Messages response body read completed.", StringComparison.Ordinal) ||
+        message.Contains("Anthropic Messages request did not receive response headers before cancellation.", StringComparison.Ordinal) ||
+        message.Contains("Anthropic Messages response body was not fully read before cancellation.", StringComparison.Ordinal) ||
+        message.Contains("Anthropic Messages request failed before response headers.", StringComparison.Ordinal) ||
+        message.Contains("Anthropic Messages response body read failed.", StringComparison.Ordinal);
 
     static decimal EstimateCompletedResponseCost(IEnumerable<TokenUsage> usage) =>
         usage.Sum(item => item.InputTokens * 0.10m / 1_000_000m + item.OutputTokens * 0.50m / 1_000_000m);
