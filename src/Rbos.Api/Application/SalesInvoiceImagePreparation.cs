@@ -1,0 +1,141 @@
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
+using System.Diagnostics;
+
+namespace Rbos.Api.Application;
+
+public sealed record SalesInvoicePreparedImage(
+    int PageNumber,
+    string Region,
+    string MimeType,
+    byte[] Bytes,
+    int Width,
+    int Height);
+
+public sealed record SalesInvoiceImagePreparationResult(
+    IReadOnlyList<SalesInvoicePreparedImage> Images,
+    int SourcePageCount,
+    long ElapsedMilliseconds,
+    long OutputBytes,
+    bool UsedFallback,
+    string Outcome);
+
+/// <summary>
+/// Creates transient, lossless, EXIF-oriented page images and broad overlapping invoice regions.
+/// The retained source upload is never modified. Full-page images always accompany all regions.
+/// Deskew and tonal enhancement are intentionally disabled until confidence can be measured
+/// against labelled source material; no image is upscaled or sharpened.
+/// </summary>
+public static class SalesInvoiceImagePreparation
+{
+    public const int MaxDecodedDimension = 10000;
+    public const int MinRegionDimension = 32;
+
+    public static SalesInvoiceImagePreparationResult Prepare(
+        string mime,
+        byte[] source,
+        CancellationToken cancellationToken = default)
+    {
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var pages = new List<(int Number, byte[] Png)>();
+
+            if (mime == "application/pdf")
+            {
+                var pageTexts = PdfPageReader.Read(source);
+                if (pageTexts is null || pageTexts.Count == 0)
+                    return Fallback(timer, "pdf_page_discovery_failed");
+
+                foreach (var page in pageTexts)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var png = PdfPageReader.RenderPng(source, page.Page);
+                    if (png is null)
+                        return Fallback(timer, "pdf_page_render_failed");
+                    pages.Add((page.Page, png));
+                }
+            }
+            else if (mime is "image/jpeg" or "image/png" or "image/webp")
+            {
+                using var image = Image.Load<Rgba32>(source);
+                image.Mutate(operation => operation.AutoOrient());
+                if (image.Width < MinRegionDimension || image.Height < MinRegionDimension ||
+                    image.Width > MaxDecodedDimension || image.Height > MaxDecodedDimension)
+                    return Fallback(timer, "image_dimensions_out_of_bounds");
+
+                using var stream = new MemoryStream();
+                image.Save(stream, new PngEncoder());
+                pages.Add((1, stream.ToArray()));
+            }
+            else
+            {
+                return Fallback(timer, "unsupported_media_type");
+            }
+
+            var output = new List<SalesInvoicePreparedImage>(pages.Count * 4);
+            foreach (var (pageNumber, png) in pages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var page = Image.Load<Rgba32>(png);
+                if (page.Width < MinRegionDimension || page.Height < MinRegionDimension ||
+                    page.Width > MaxDecodedDimension || page.Height > MaxDecodedDimension)
+                    return Fallback(timer, "rendered_page_dimensions_out_of_bounds");
+
+                output.Add(Encode(page, pageNumber, "full_page",
+                    new Rectangle(0, 0, page.Width, page.Height)));
+
+                // Deliberately broad zones with generous overlap. They are not template
+                // boundaries: full-page context remains present to recover wrapped rows
+                // or fields crossing a crop edge.
+                output.Add(Encode(page, pageNumber, "header",
+                    VerticalRegion(page.Width, page.Height, 0.00, 0.40)));
+                output.Add(Encode(page, pageNumber, "product_table",
+                    VerticalRegion(page.Width, page.Height, 0.18, 0.90)));
+                output.Add(Encode(page, pageNumber, "footer_totals",
+                    VerticalRegion(page.Width, page.Height, 0.62, 1.00)));
+            }
+
+            var totalBytes = output.Sum(item => (long)item.Bytes.Length);
+            timer.Stop();
+            return new SalesInvoiceImagePreparationResult(
+                output, pages.Count, timer.ElapsedMilliseconds, totalBytes, false, "prepared");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Preparation is an enhancement, never a reason to lose the existing extraction path.
+            return Fallback(timer, "preparation_failed_" + error.GetType().Name);
+        }
+    }
+
+    static Rectangle VerticalRegion(int width, int height, double top, double bottom)
+    {
+        var y = Math.Clamp((int)Math.Floor(height * top), 0, height - 1);
+        var end = Math.Clamp((int)Math.Ceiling(height * bottom), y + 1, height);
+        return new Rectangle(0, y, width, end - y);
+    }
+
+    static SalesInvoicePreparedImage Encode(
+        Image<Rgba32> page, int pageNumber, string region, Rectangle bounds)
+    {
+        using var crop = page.Clone(operation => operation.Crop(bounds));
+        using var stream = new MemoryStream();
+        crop.Save(stream, new PngEncoder());
+        return new SalesInvoicePreparedImage(
+            pageNumber, region, "image/png", stream.ToArray(), crop.Width, crop.Height);
+    }
+
+    static SalesInvoiceImagePreparationResult Fallback(Stopwatch timer, string outcome)
+    {
+        timer.Stop();
+        return new SalesInvoiceImagePreparationResult(
+            Array.Empty<SalesInvoicePreparedImage>(), 0, timer.ElapsedMilliseconds, 0, true, outcome);
+    }
+}
