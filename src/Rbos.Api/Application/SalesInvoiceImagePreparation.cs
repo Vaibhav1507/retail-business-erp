@@ -44,7 +44,7 @@ public static class SalesInvoiceImagePreparation
     public const long MaxDecodedPixels = 12_000_000;
     public const int MinRegionDimension = 32;
     public const int MaxPreparedImageBytes = 7_500_000;
-    public const long MaxPreparedPayloadBytes = 24 * 1024 * 1024;
+    public const long MaxPreparedPayloadBytes = 12 * 1024 * 1024;
     public const int MaxPreparedPages = 24;
 
     /// <summary>
