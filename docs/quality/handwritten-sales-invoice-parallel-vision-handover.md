@@ -1,10 +1,10 @@
 # Handwritten sales invoice — parallel vision implementation handover
 
-**Status:** Shared Gemini model standardisation implemented on PR #126; latest full CI running; synthetic Hydrogen smoke pending  
+**Status:** Shared Gemini model standardisation merged in PR #126; model-specific inference settings refined in PR #127; synthetic Hydrogen smoke pending  
 **Scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice  
-**Branch:** feat/sales-invoice-parallel-vision-clean  
-**Base commit:** 2d4a6a49a97571df369b26b5a5bb6ec32f6ad68c (current main after PR #125)  
-**PR:** [#126 — shared Gemini model standardisation](https://github.com/Vaibhav1507/retail-business-erp/pull/126) (Draft)  
+**Branch:** fix/gemini-extraction-low-thinking-policy-20261129  
+**Base commit:** 79e2838ac9b8f12ac1e80d170588810a525a7a7e (main after PR #126)  
+**PR:** [#126 — shared Gemini model standardisation](https://github.com/Vaibhav1507/retail-business-erp/pull/126) (merged); [#127 — structured extraction inference settings](https://github.com/Vaibhav1507/retail-business-erp/pull/127) (follow-up)  
 **Last updated:** 2026-11-29
 
 This is the continuation record for the parallel vision experiment. Update it after each meaningful code, test, documentation, CI, provider-smoke or configuration step. A new chat should read this file first, then the linked design, benchmark and Billing & Sales handoff before continuing.
@@ -205,14 +205,19 @@ This decision supersedes older feature-specific Gemini model defaults recorded a
 
 Only Gemini model selection and Hydrogen-specific inference settings are shared. Prompts, schemas, media preparation, validators, timeout budgets, OCR/manual recovery and review/posting rules are not shared or rewritten.
 
-### Hydrogen request settings
+### Structured extraction inference settings
 
-Hydrogen structured extraction uses LOW thinking. Requests omit `temperature`, which Hydrogen does not support. Flash fallback models retain their deterministic temperature setting. These are inference settings, not a claim of accuracy improvement.
+The four extraction flows use model-specific thinking settings for the shared Gemini chain:
+- Hydrogen (`gemini-4-hydrogen`): `LOW` rather than its `HIGH` default.
+- Flash (`gemini-3.8-flash`): `LOW` rather than its `MEDIUM` default.
+- Flash Lite (`gemini-3.5-flash-lite`): `MINIMAL`, matching its latency-optimised default for lightweight extraction.
+
+Requests to these pinned Gemini 3.x/4 model IDs omit sampling overrides such as `temperature`, `top_p` and `top_k`; the provider ignores custom values for these models. The gateway adapter and direct extraction calls use the same model-aware policy. Other explicitly configured model IDs retain the legacy temperature setting. These settings reduce unnecessary reasoning for structured extraction; they do not establish an accuracy improvement. Accuracy remains measured against verified gold labels.
 
 ### Validation and rollout
 
 - Unit tests assert a single shared model chain and that legacy feature-specific model keys cannot split it.
-- Adapter tests assert LOW thinking and no temperature for Hydrogen.
-- Full CI on the rebased PR head is required before merge.
+- Adapter and direct-request helper tests assert LOW/MINIMAL thinking and no sampling overrides across the three pinned model IDs.
+- PR #126 exact-head CI passed before merge; PR #127 exact-head CI is required before its merge.
 - A synthetic/redacted live Hydrogen request using the existing key is still required before deployment. Confirm model access, actual account tier, quota and usage in Google AI Studio; a key's existence does not prove Free-tier access.
-- No production runtime setting, secret, merge or deployment is changed by this documentation.
+- PR #126 is merged. This follow-up changes no production runtime setting, secret or deployment.

@@ -54,6 +54,33 @@ public sealed class VisionProviderFallbackTests
         Assert.Equal(expected, VisionProviderFallback.InvoiceGeminiModels(config));
     }
 
+    [Theory]
+    [InlineData("gemini-4-hydrogen", "LOW")]
+    [InlineData("gemini-3.8-flash", "LOW")]
+    [InlineData("gemini-3.5-flash-lite", "MINIMAL")]
+    public void StructuredGenerationSettings_UseLowReasoningAndOmitIgnoredSamplingOverrides(
+        string model, string expectedThinkingLevel)
+    {
+        var generationConfig = new JsonObject();
+
+        VisionProviderFallback.ApplyStructuredGenerationSettings(generationConfig, model);
+
+        Assert.Equal(expectedThinkingLevel,
+            generationConfig["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>());
+        Assert.Null(generationConfig["temperature"]);
+    }
+
+    [Fact]
+    public void StructuredGenerationSettings_KeepLegacyTemperatureForUnrecognizedModel()
+    {
+        var generationConfig = new JsonObject();
+
+        VisionProviderFallback.ApplyStructuredGenerationSettings(generationConfig, "custom-vision-model");
+
+        Assert.Equal(0, generationConfig["temperature"]?.GetValue<int>());
+        Assert.Null(generationConfig["thinkingConfig"]);
+    }
+
     [Fact]
     public void LegacyFloatingAndRetiredAliasesAreReplacedByStableDefaults()
     {

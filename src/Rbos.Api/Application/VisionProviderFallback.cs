@@ -36,15 +36,40 @@ public static class VisionProviderFallback
         ReadModel(cfg["Gemini:Model"], DefaultGeminiModel);
 
     public static bool IsHydrogenModel(string? model) =>
-        string.Equals(model, DefaultGeminiModel, StringComparison.OrdinalIgnoreCase);
+        IsModel(model, DefaultGeminiModel);
+
+    public static string? GetStructuredThinkingLevel(string? model)
+    {
+        if (IsModel(model, DefaultGeminiModel) || IsModel(model, DefaultGeminiFallbackModel))
+            return "LOW";
+
+        // Flash-Lite already defaults to MINIMAL, which is appropriate for this
+        // latency-sensitive last-resort extraction path.
+        if (IsModel(model, DefaultGeminiLastResortModel))
+            return "MINIMAL";
+
+        return null;
+    }
+
+    public static bool SupportsSamplingOverrides(string? model) =>
+        !IsModel(model, DefaultGeminiModel) &&
+        !IsModel(model, DefaultGeminiFallbackModel) &&
+        !IsModel(model, DefaultGeminiLastResortModel);
 
     public static void ApplyStructuredGenerationSettings(JsonObject generationConfig, string model)
     {
-        if (IsHydrogenModel(model))
-            generationConfig["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "LOW" };
-        else
+        var thinkingLevel = GetStructuredThinkingLevel(model);
+        if (thinkingLevel is not null)
+            generationConfig["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = thinkingLevel };
+
+        // Sampling overrides are ignored by the pinned Gemini 3.x/4 model chain.
+        // Preserve the legacy deterministic temperature only for other model IDs.
+        if (SupportsSamplingOverrides(model))
             generationConfig["temperature"] = 0;
     }
+
+    static bool IsModel(string? model, string expected) =>
+        string.Equals(model?.Trim(), expected, StringComparison.OrdinalIgnoreCase);
 
     public static IReadOnlyList<string> GeminiModels(IConfiguration cfg)
     {

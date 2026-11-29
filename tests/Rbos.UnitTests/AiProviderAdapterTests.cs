@@ -45,8 +45,12 @@ public sealed class AiProviderAdapterTests
         Assert.Contains("Synthetic sample data", userText);
     }
 
-    [Fact]
-    public async Task GeminiAdapter_StreamsMediaAsBase64AndPreservesStructuredRequestSchema()
+    [Theory]
+    [InlineData("gemini-4-hydrogen", "LOW")]
+    [InlineData("gemini-3.8-flash", "LOW")]
+    [InlineData("gemini-3.5-flash-lite", "MINIMAL")]
+    public async Task GeminiAdapter_UsesStructuredThinkingWithoutIgnoredSamplingOverrides(
+        string model, string expectedThinkingLevel)
     {
         string? capturedPayload = null;
         var factory = new StubFactory(async request =>
@@ -78,7 +82,7 @@ public sealed class AiProviderAdapterTests
         };
 
         var response = await adapter.ExecuteAsync(request,
-            Credential(AiProviderKind.Gemini, "gemini-secret"), VisionProviderFallback.DefaultGeminiModel, CancellationToken.None);
+            Credential(AiProviderKind.Gemini, "gemini-secret"), model, CancellationToken.None);
 
         Assert.NotNull(response.StructuredContent);
         var body = JsonNode.Parse(capturedPayload!)!;
@@ -86,7 +90,7 @@ public sealed class AiProviderAdapterTests
         Assert.Equal(imageBytes, Convert.FromBase64String(encoded!));
         Assert.Equal("image/png", body["contents"]?[0]?["parts"]?[0]?["inline_data"]?["mime_type"]?.GetValue<string>());
         Assert.Equal("OBJECT", body["generationConfig"]?["responseSchema"]?["type"]?.GetValue<string>());
-        Assert.Equal("LOW", body["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>());
+        Assert.Equal(expectedThinkingLevel, body["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>());
         Assert.Null(body["generationConfig"]?["temperature"]);
     }
 

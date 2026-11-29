@@ -58,17 +58,16 @@ public sealed class GeminiAiProviderAdapter(
 
             writer.WritePropertyName("generationConfig");
             writer.WriteStartObject();
-            if (VisionProviderFallback.IsHydrogenModel(model))
+            var thinkingLevel = VisionProviderFallback.GetStructuredThinkingLevel(model);
+            if (thinkingLevel is not null)
             {
                 writer.WritePropertyName("thinkingConfig");
                 writer.WriteStartObject();
-                writer.WriteString("thinkingLevel", "LOW");
+                writer.WriteString("thinkingLevel", thinkingLevel);
                 writer.WriteEndObject();
             }
-            else
-            {
+            if (VisionProviderFallback.SupportsSamplingOverrides(model))
                 writer.WriteNumber("temperature", 0);
-            }
             writer.WriteNumber("maxOutputTokens", Math.Clamp(request.MaxOutputTokens, 32, 32_000));
             if (request.ResponseSchema is not null)
             {

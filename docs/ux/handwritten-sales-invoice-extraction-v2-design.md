@@ -3,9 +3,9 @@
 > **Current source of truth:** Section 20 and the [parallel vision implementation handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) supersede conflicting provider/OCR decisions in Sections 1–19. Earlier sections remain historical design rationale and implementation notes; do not use them to reactivate OCR or the sequential provider chain.
 
 
-**Status:** Current locked architecture; parallel vision PR #125 merged; shared Gemini model standardisation in draft PR #126; no production rollout/configuration change  
+**Status:** Current locked architecture; PR #125 parallel vision and PR #126 shared Gemini model standardisation merged; model-specific inference settings follow-up in PR #127; no production rollout/configuration change  
 **Date:** 2026-11-29  
-**Repository main baseline:** `2d4a6a49a97571df369b26b5a5bb6ec32f6ad68c` after PR #125 merged  
+**Repository main baseline:** `79e2838ac9b8f12ac1e80d170588810a525a7a7e` after PR #126 merged  
 **Production baseline:** Cloud Run revision `rbos-pilot-00165-qnv` and commit `2b981069...` are reported by the Lovable investigation; they have not been independently verified against live GCP in this work.  
 **Scope:** One already-issued handwritten customer sales bill imported inside Generate Invoice (`#/sell/bill`)  
 **API:** `POST /api/sales/invoice-image-extract` (preserve synchronous response semantics)  
@@ -725,4 +725,4 @@ The four extraction processes deliberately keep separate prompts and schemas:
 - Add Purchase: supplier-invoice prompt/schema and multi-page purchase-line handling.
 - Product Catalogue: catalogue/table/PDF prompt/schema via existing ProductFileReader and AiGateway.
 
-No new generic prompt, shared schema, gateway, provider or credential is introduced. Existing direct calls remain direct and Product Catalogue remains on its existing AiGateway path. Hydrogen structured requests use LOW thinking and omit unsupported temperature. This is an inference configuration choice, not a measured accuracy claim. Refer to the [parallel vision handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) for the implementation and validation ledger.
+No new generic prompt, shared schema, gateway, provider or credential is introduced. Existing direct calls remain direct and Product Catalogue remains on its existing AiGateway path. Hydrogen and Gemini 3.8 Flash structured extraction use LOW thinking; Gemini 3.5 Flash Lite uses MINIMAL. Sampling overrides are omitted for these pinned Gemini 3.x/4 models because custom temperature/top-p/top-k values are ignored. This is an inference configuration choice, not a measured accuracy claim. See follow-up PR #127 and the parallel vision handover for the shared request policy. Refer to the [parallel vision handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) for the implementation and validation ledger.
