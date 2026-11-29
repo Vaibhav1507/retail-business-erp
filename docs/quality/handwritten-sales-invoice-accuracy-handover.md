@@ -1,92 +1,256 @@
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
-**Status:** Not started — Phase 1 is next  
+**Status:** Phase 1 in progress — implementation and code investigation partially complete; benchmark, secure replay storage and execution validation remain outstanding  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
-**Main baseline at creation:** `a1a655f24d93bd350cc10cb0e6541334bb59027e`  
-**Branch:** Documentation committed directly to `main` by user instruction; no feature implementation branch has been created for Phase 1.
+**Main base:** `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`  
+**Working branch:** `feat/phase1-handwritten-invoice-baseline`  
+**Implementation code head before this handover update:** `9e366144d838b46baba11120c54945b9c2a6e403`
 
-## 1. Locked plan
+## 1. Locked five-phase plan
 
-The five phases and standalone kickoff prompts in the programme document are the user-approved source of truth:
-1. Baseline, instrumentation and reliability.
-2. Image preparation and intelligent cropping.
-3. Prompt/schema and effort optimisation.
-4. Stronger validation and review intelligence.
-5. Integrated accuracy and performance acceptance.
+The order and boundaries are user-approved and locked. Do not reorder, merge, expand or renegotiate phases.
 
-Do not reorder, merge, expand or renegotiate phases. Each phase is executed in a separate chat. Read the programme and current repository source-of-truth documents before every phase.
+1. **Phase 1 — Baseline, instrumentation and reliability.** Establish a representative, human-labelled benchmark; deterministic validation; replay-grade privacy-safe telemetry; reliability tests; separate Haiku and fallback baselines.
+2. **Phase 2 — Image preparation and intelligent cropping.** Preserve full-page context and add separate header, product-table and footer/totals crops. Full page always accompanies crops; crops supplement and never replace it.
+3. **Phase 3 — Prompt/schema and model-effort optimisation.** Version prompt/schema together, then evaluate supported Haiku effort settings with all other variables fixed.
+4. **Phase 4 — Stronger validation and review intelligence.** Detect uncertainty and inconsistencies without speculative correction; preserve source values and human review.
+5. **Phase 5 — Integrated accuracy and performance acceptance.** Evaluate the complete pipeline against the untouched holdout and original baseline.
 
-## 2. Current repository baseline
+Each phase is executed in a separate chat. This handover and the programme document are the continuity source of truth. Phase 2 must not begin until Phase 1 exit evidence is complete.
 
-- Current `main` at handover creation: `a1a655f24d93bd350cc10cb0e6541334bb59027e` (2026-11-29).
-- PR #126 and PR #127 are merged. PR #129 is merged and is a Generate Invoice header/mobile-density UX correction.
-- Current V2 design and parallel-vision handover must be reread before Phase 1; their architecture, privacy and provider flags remain the current implementation contract.
-- The current main docs describe Haiku 5.5, Gemini Hydrogen and Groq Qwen parallel readers for the temporary experiment, with Haiku primary; exact current runtime behaviour and effective flags must be verified in code/config before measuring.
-- Existing benchmark docs describe 11 source bills and a seven-case comparison cohort, with provisional labels and no verified accuracy score. Phase 1 must preserve this cohort and its evidence status. Any expansion toward 50–100 samples must use safely available, appropriately labelled sources; no samples may be fabricated.
-- The current V2 documentation contains explicit provider account-tier, customer-data and activation gates. They remain in force; this handover does not authorise enabling flags, paid provider calls, production secrets/configuration or deployment.
+## 2. Current repository and implementation baseline
 
-## 3. Phase execution ledger
+- Current `main` at Phase 1 start: `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`.
+- The programme and this handover were already present on `main`; the previous handover's "not started" status was accurate at the start of this execution.
+- PRs #125, #126 and #127 are represented in current `main`. Haiku 5.5 remains the primary reader. Gemini Hydrogen and Groq Qwen 3.8 27B are independent parallel readers; Gemini is first fallback and Groq second fallback when enabled.
+- Current repository `src/Rbos.Api/appsettings.json`: `Gemini:SalesInvoiceShadowEnabled=true`; `Groq:SalesInvoiceShadowEnabled=false`. The actual Cloud Run environment overrides, runtime secrets, Gemini account tier and production flag values were not accessible through the connected repository tools and are **not verified**. Do not infer production state from appsettings.
+- The current prompt version is `sales-invoice-vision-v2`. A schema version identifier was added in the Phase 1 branch as `sales-invoice-schema-v1`.
+- The API remains synchronous: `POST /api/sales/invoice-image-extract`; it stores original source evidence before extraction, returns an editable draft, and does not post a sale.
 
-| Phase | Status | Branch / commit | Evidence |
-|---|---|---|---|
-| 1. Baseline, instrumentation and reliability | Not started | — | — |
-| 2. Image preparation and intelligent cropping | Not started | — | — |
-| 3. Prompt/schema and effort optimisation | Not started | — | — |
-| 4. Stronger validation and review intelligence | Not started | — | — |
-| 5. Integrated accuracy and performance acceptance | Not started | — | — |
+## 3. Source-of-truth documents and files inspected
 
-## 4. Benchmark and data handling
+Read from current `main`:
+- `docs/ux/RBOS-UI-UX-WORKFLOW.md`
+- `docs/quality/handwritten-sales-invoice-accuracy-programme.md`
+- `docs/quality/handwritten-sales-bill-benchmark-v2.md`
+- `docs/quality/handwritten-sales-invoice-parallel-vision-handover.md`
+- `docs/ux/handwritten-sales-invoice-extraction-v2-design.md`
+- `docs/ux/handwritten-sales-bill-import-accuracy.md`
+- `docs/ux/invoice-handwritten-import-ux-refinement.md`
+- `docs/ux/BILLING-SALES-HANDOFF.md`
 
-- Benchmark protocol: see `docs/quality/handwritten-sales-bill-benchmark-v2.md`.
-- Existing comparison/corpus: preserve the current seven-case app-output cohort and all verified/uncertain/provisional distinctions.
-- Target: 50–100 representative bills where sources are available and safe to use; maintain an untouched 20% holdout.
-- Do not commit original bills, unredacted images, customer PII, API keys, raw model responses or sensitive prompt payloads to Git.
-- Before collecting or transmitting any source, document lawful access, redaction, approved provider data-use terms, storage access, retention and deletion.
-- Accuracy is scored only on independently verified gold labels. Peer agreement, model confidence, valid JSON or a non-empty extraction is not accuracy.
-
-## 5. Files and implementation scope
-
-No extraction application code has been changed as part of creating this handover. Phase 1 must inspect current files and record the exact current implementation rather than assuming paths or behaviour from historical notes. Known historical/current references include:
+Implementation/configuration/tests inspected:
 - `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs`
-- `src/Rbos.Api/SalesInvoiceCaptureEndpoints.cs`
 - `src/Rbos.Api/Application/AnthropicHaikuClient.cs`
+- `src/Rbos.Api/SalesInvoiceCaptureEndpoints.cs`
+- `src/Rbos.Api/Application/SalesInvoiceEvidenceService.cs`
+- `src/Rbos.Api/appsettings.json`
 - `web/src/SalesInvoiceCapture.tsx`
 - `web/src/GenerateInvoice.tsx`
-- `tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs`
 - `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`
+- `tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs`
+- `tests/Rbos.UnitTests/Rbos.UnitTests.csproj`
 
-## 6. Test, CI and release policy
+Live GitHub discovery found the working branch was created from current `main`; it is eight commits ahead and zero commits behind at the time of this handover. No PR was opened, no CI was triggered, and no merge/deployment was performed.
 
-- Do not run CI unless the user explicitly asks. Record local test commands and actual results.
-- No merge, deployment, production migration, Secret Manager/IAM/configuration change, provider activation or unapproved provider spend without explicit authorisation.
-- Keep implementation, local tests, CI, visual acceptance, real-device acceptance, user acceptance, merge and deployment as separate statuses.
-- The existing review/edit and normal sale-confirmation/posting boundary remains authoritative. AI extraction never posts a sale.
+## 4. Complete extraction flow traced
 
-## 7. Phase 1 result template
+1. **Frontend intake:** `SalesInvoiceCapture.tsx` accepts JPEG, PNG, WebP or PDF up to 8 MiB. It calls `apiBinary` synchronously, requires a returned `sourceDocumentId`, then forwards only `extraction`, `warnings`, `reviewIssues`, document ID and MIME type to `GenerateInvoice.tsx`. It does not consume provider-comparison metadata.
+2. **API upload:** `SalesInvoiceCaptureEndpoints.cs` enforces the 8 MiB request limit, resolves the authenticated user and tenant, reads the multipart/body bytes, checks MIME and file signature, and stores the original source through `SalesInvoiceEvidenceService` before starting extraction. Buffers are zeroed after use.
+3. **Provider orchestration:** `SalesInvoiceCaptureService.ExtractAsync` applies a 25-second bounded total provider budget. Haiku, enabled Gemini and enabled Groq readers run concurrently against the same original bytes. Haiku wins whenever its extraction passes the structural usable-lines predicate; otherwise Gemini wins if usable, then Groq. Backup-derived drafts are marked for review.
+4. **Haiku retry:** `ExtractWithHaikuRetryAsync` allows two attempts, each with a bounded attempt token (default 12 seconds, clamped to 5–12). It retries one transient Anthropic status/network failure or an internal attempt timeout. Non-transient 4xx errors, refusal, malformed JSON and incomplete structured output do not get a second attempt. External request cancellation propagates.
+5. **Exception/fallback behaviour:** Haiku attempt timeout is converted by `RunHaikuAttemptAsync` to provider status `timeout` when the caller's HTTP request itself was not cancelled. A transient first attempt followed by a second attempt timeout therefore reaches provider selection and may select Gemini. If the original HTTP request is cancelled, cancellation is not converted to fallback. Provider failures do not expose raw bodies in ordinary logs.
+6. **Validation and result:** `NormalizeForReview` normalizes bounded fields and provenance. `BuildReviewIssues` checks missing header/line values, date shape, positive quantity/rate, discount bounds, serial count/duplicates, identifier duplicates, IMEI check digit, simple line arithmetic, subtotal+tax and line-sum consistency. It warns without auto-correcting. The initial `HasUsableLines` predicate is intentionally weaker: one line with description/model and a positive quantity/amount is enough to call a provider result usable; this does not prove row completeness.
+7. **Frontend review/posting:** `GenerateInvoice.tsx` stores the editable extraction and review issues, shows warnings/field issues, lets the operator edit extracted rows, then transfers reviewed lines into the existing manual bill flow. The existing sale POST and server-side posting rules remain the authority. Discard calls the evidence discard endpoint. No extraction response posts a sale.
 
-Fill this section during Phase 1; do not mark it complete until evidence is recorded.
+## 5. Phase 1 implementation on the working branch
 
-- **Status:**
-- **Date:**
-- **Branch / base / commit:**
-- **Files inspected:**
-- **Files changed:**
-- **Current provider/model/flags (verified):**
-- **Benchmark sample count and IDs:**
-- **Gold-label status and holdout handling:**
-- **Secure storage/redaction/retention:**
-- **Instrumentation added:**
-- **Timeout/retry findings:**
-- **Large-image/API payload findings:**
-- **Haiku baseline:**
-- **Fallback baseline:**
-- **Silent-error/validation baseline:**
-- **Tests run and results:**
-- **Known risks/limitations:**
-- **Next phase readiness:**
+### Files changed
 
-## 8. Next action
+- `src/Rbos.Api/Application/AnthropicHaikuClient.cs`
+  - Captures raw input byte count, base64 document byte count and serialized JSON request-body byte count.
+  - Returns stop reason and request-size telemetry with the parsed extraction and token usage.
+  - Logs model, media type and request sizes without logging image bytes, base64, prompts, extracted values or raw provider responses.
+  - Preserves a safe provider error type and logs incomplete stop reasons.
+  - Adds a local preflight for the direct Anthropic API's 10,000,000-byte base64 image ceiling. Oversized image payloads are rejected before the HTTP request rather than knowingly sending a request that exceeds the per-image limit. PDFs are not subject to this image-only check.
+- `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs`
+  - Adds explicit schema version `sales-invoice-schema-v1`.
+  - Logs input bytes/MIME, prompt/schema versions, Haiku model, the fact that no effort override is sent (`not_specified_model_default`), shadow activation flags, provider statuses, selected provider, timings, retry attempts/outcomes, request/token metadata, validation issue count and field paths, final state and trace ID.
+  - Makes the final second-attempt timeout path explicit: internal attempt timeout is logged and rethrown to the outer provider boundary; external cancellation is preserved.
+- `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`
+  - Adds assertions for stop reason and request-size telemetry.
+  - Adds a no-network test that rejects an image whose base64 representation exceeds the direct API per-image ceiling.
+- `tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs`
+  - Adds a regression test for first-attempt transient failure followed by second-attempt timeout, asserting the timeout status and enabled Gemini fallback selection.
 
-Start a new ChatGPT conversation and paste the **Phase 1 kickoff prompt** from `docs/quality/handwritten-sales-invoice-accuracy-programme.md`. The new chat must reread the current repository and this handover before acting.
+### Not implemented yet
+
+- Secure persistence of raw model responses for offline replay. Raw responses can contain customer/business-sensitive content. There is no approved, verified secure replay store and retention policy in the current implementation. Do **not** put raw responses into ordinary logs, Git, CI artifacts or an unreviewed database field.
+- Image width/height/dimension telemetry. The current request path records MIME and byte sizes but does not decode dimensions. Anthropic's published maximum image dimensions are 8,000 × 8,000; the current upload path does not pre-validate those dimensions.
+- An immutable per-extraction telemetry record joining every attempt, raw response, final extraction and validation result in a restricted replay store.
+- A reproducible cost calculation. Token counts are captured where providers return them, but a date-stamped price schedule and complete per-attempt cost calculation have not been added.
+- A benchmark runner/report and a human-label adjudication workflow.
+
+## 6. Deterministic validation baseline
+
+The current implementation already has inexpensive deterministic checks in `BuildReviewIssues`; Phase 1 did not add speculative correction or change accounting rules.
+
+Covered today:
+- Missing invoice number, date, customer name/mobile and total.
+- Date must be normalized to `yyyy-MM-dd`.
+- Missing product description/model, non-positive quantity and missing/non-positive selling rate, while preserving explicit source `not_present` rate status.
+- Discount greater than quantity × unit price.
+- Serial count greater than quantity, invalid serial formatting and duplicate serial/identifier across rows.
+- IMEI check digit only when the identifier is classified as IMEI.
+- Simple quantity × unit price versus line amount mismatch when no discount/GST explains it.
+- Subtotal + tax versus total and sum of line amounts versus subtotal, with a one-rupee tolerance and warning language that allows discounts/rounding.
+
+Known measurement gaps:
+- These checks detect selected inconsistencies; they do not establish that a value matches the source.
+- The structural usable-lines predicate can accept an incomplete multi-row invoice.
+- Row omissions/extra rows cannot be measured without a verified physical-row gold label.
+- No generic auto-correction was introduced. Existing sale calculations/posting remain authoritative.
+
+## 7. Benchmark methodology, corpus and data handling
+
+### Existing corpus status
+
+- Existing register: `docs/quality/handwritten-sales-bill-benchmark-register-v1.csv`.
+- Existing gold-label template: `docs/quality/handwritten-sales-bill-gold-labels-template-v1.csv`.
+- Existing result template: `docs/quality/handwritten-sales-bill-run-results-template-v1.csv`.
+- The historical register records 11 received source bills: S01–S09 Monika Electronics and S10–S11 Anil Sports & Stationery.
+- Seven historical app-output comparisons are recorded: MONIKA-001–005 and ANIL-001–002. Their source descriptions, uncertain characters, row counts and totals are explicitly provisional. The gold-label status for the source register remains `pending`; there is no verified gold set and no valid numeric accuracy result.
+- S06–S09 were explicitly excluded from the earlier seven-case comparison cohort by the prior user decision. Preserve that historic exclusion for app-output comparisons; do not silently relabel those cases as prior baseline runs.
+- Source images are not in Git. The repository records their receipt in the prior conversation, but no benchmark image archive was accessible from this execution. Do not fabricate samples or claim a new run.
+
+### Target benchmark and split
+
+- Target 50–100 distinct invoices, including handwritten, printed and mixed Hindi/English bills; multiple Indian retail layouts; different physical row counts; single/multi-page documents where relevant; and clear, rotated, low-light, blurred and compressed phone photos.
+- Keep the existing 11-case corpus as a historical development/regression cohort, not as a verified holdout.
+- For the new labelled cohort, freeze a stratified 80/20 development/holdout split **before** any Phase 2–4 tuning. At 50–100 total cases, holdout size is 10–20. Assign stable opaque IDs; do not expose holdout labels to implementers until Phase 5.
+- Each source document needs a manual transcription of every physical row in source order and all measurable header/financial fields. Record verbatim and normalized values separately. Use the statuses `verified`, `uncertain`, `unreadable`, `not_present`, `not_applicable`, `pending`.
+- Two human reviewers independently label critical fields and row boundaries; resolve disagreements through an adjudicator. Preserve reviewer IDs and UTC timestamps. Exclude uncertain values from exact-match scoring; unreadable and not-present fields remain explicit negative/inventory labels.
+- Exclude customer name, mobile, address, GSTIN, signatures and other personal identifiers from benchmark labels and from any external-model payload unless a separately approved requirement makes a field indispensable. Mask these regions on derived provider copies; preserve the original only in its separately controlled source-evidence store.
+- Do not use model agreement, model confidence, valid JSON or plausible output as gold truth.
+
+### Reproducible metrics
+
+Report separately for Haiku-primary selections and each selected fallback:
+- Critical-field exact match: invoice number, date, quantity, unit rate when present, line amount, subtotal, tax and printed grand total.
+- Product-row precision/recall and row completeness/omission rate, using physical rows and source order.
+- Verbatim description character error rate, reported separately from exact match.
+- Identifier exact match and duplicate/row-attribution errors.
+- Silent critical error rate: incorrect critical values with no corresponding review issue/warning.
+- Validation detection rate and false-positive rate against adjudicated labels.
+- Transport/structured success rate and fallback frequency by provider/error class.
+- Per-attempt and end-to-end p50/p95/p99 latency; input/output tokens; actual cost using the price schedule valid on the run date.
+- Publish denominators and label coverage; do not pool unverified/uncertain fields into the accuracy denominator.
+
+### Secure storage and retention requirements
+
+- Never commit original or unredacted customer bills, labels containing PII, raw provider responses, credentials or base64 to Git.
+- Keep originals in the existing tenant-scoped evidence lifecycle; benchmark copies must be separately approved, encrypted at rest and in transit, access-logged and private. Use opaque sample IDs and keep the ID-to-source mapping separate from labels/results.
+- Only the programme owner and explicitly assigned label reviewers should have least-privilege access. No public links, general developer access, GitHub Actions artifacts or broad shared drives.
+- Store redacted provider-input copies and labels in a private restricted location. Remove customer names, phone numbers, addresses, GSTINs, signatures and unrelated personal data before any external provider call. Preserve only the fields required for the agreed extraction benchmark.
+- Proposed retention for derived benchmark images, labels and raw replay responses: delete within 90 days after Phase 5 acceptance, or earlier on source-owner deletion request; legal/business policy may require a shorter period. This is a proposal, not an activated retention policy. Obtain owner/business approval and verify deletion capability before collecting or storing new data.
+- Raw model response retention remains disabled until the secure store, encryption, tenant/access boundary, audit trail and deletion process are implemented and approved.
+
+## 8. Reliability findings
+
+### Haiku second-attempt timeout
+
+- Code inspection shows the second attempt timeout is caught at the outer `RunHaikuAttemptAsync` boundary when the original HTTP request has not been cancelled. It is reported as Haiku `timeout`, after which the provider selector can choose enabled Gemini/Groq fallback. External request cancellation still propagates.
+- A focused regression test was added for a first transient 502 followed by a second-attempt timeout and a successful enabled Gemini fallback.
+- **Test status:** added but not executed in this environment. The defect is not demonstrated by static inspection; runtime confirmation awaits the focused test.
+
+### Large Anthropic image requests
+
+- RBOS accepts raw uploads up to 8 MiB. The Anthropic client base64-encodes the complete image and embeds it in JSON.
+- Base64 expansion is approximately 4/3: an 8 MiB source becomes approximately 10.67 MiB of base64 before JSON overhead.
+- Current official Anthropic direct API documentation specifies a 10 MB base64-encoded per-image ceiling, an 8,000 × 8,000 pixel maximum dimension and a 32 MB standard Messages request ceiling. See [Anthropic Vision limits](https://platform.claude.com/docs/en/build-with-claude/vision#request-limits) and [Anthropic API request limits/errors](https://platform.claude.com/docs/en/api/errors#request-size-limits).
+- A 5 MB raw photo encodes to about 6.67 MB and is below the per-image byte ceiling. The size-based boundary is approximately 7.5 MB raw (exact threshold depends on provider MB interpretation); the current 8 MiB upload ceiling admits images that exceed it.
+- The Phase 1 branch adds a conservative 10,000,000-byte base64 preflight. Such an image is rejected locally before the Anthropic HTTP request; the service classifies the Haiku attempt as failed and may use the already-enabled fallback. The original upload/evidence remains unchanged.
+- This establishes a deterministic request-size boundary, not the cause of any historical HTTP 400. No historical Anthropic production request logs or request IDs were available here. An 8,000 × 8,000 dimension violation remains possible because dimensions are not currently inspected. The exact historical >5 MB failure cause is therefore unproven.
+
+### Fallback contamination and runtime flags
+
+- The main `appsettings.json` sets Gemini shadow enabled and Groq shadow disabled. Gemini can run in parallel with Haiku and can be selected if Haiku is unusable.
+- The service records Haiku/Gemini/Groq statuses, selected provider and latency. Phase 1 adds clearer retry and selection telemetry.
+- This is enough to distinguish provider selection for newly instrumented requests, but there is no verified benchmark traffic or production log sample to quantify fallback contamination.
+- Actual Cloud Run environment values, runtime Anthropic credential availability, Gemini account tier/quota and production activation flags were not verified. Do not infer them from repository defaults. No live provider call or production config change was made.
+
+## 9. Tests, CI and release status
+
+Tests added/updated:
+- Anthropic client request-size and stop-reason telemetry assertions.
+- Preflight rejection for an encoded image above the Anthropic per-image limit, asserting no HTTP request is sent.
+- Second Haiku attempt timeout followed by Gemini fallback selection.
+
+Existing focused tests inspected:
+- Anthropic request schema, image/PDF content block, token usage, safe HTTP 400 diagnostics and credential fallback.
+- Provider selection priority, shadow activation flags, comparison privacy, concurrency, prompt version, schema and validation behaviour.
+
+**Execution status:**
+- No local tests were run: the connected environment provided repository file/branch operations but no checked-out repository/runtime to execute `dotnet test`.
+- No GitHub Actions CI was triggered, as explicitly instructed.
+- No merge, deployment, production config/secret/IAM change, provider activation change or database migration was performed.
+- The branch has not received exact-head build/test validation. Treat the code as unverified until the focused test command below passes.
+
+Focused local test command:
+```bash
+dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --filter "FullyQualifiedName~AnthropicHaikuClientTests|FullyQualifiedName~SalesInvoiceCaptureContractTests"
+```
+
+## 10. Phase 1 completion ledger
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Locked five-phase plan preserved | Done | Programme unchanged |
+| Read workflow/design/decision/handover docs | Done | Section 3 |
+| Trace full extraction flow | Done | Section 4 |
+| Basic deterministic validation | Existing implementation verified | Section 6; no accounting changes |
+| Haiku request size, stop reason, schema/config and retry telemetry | Partially implemented | Branch changes; local tests not run |
+| Per-attempt/fallback/validation logs | Partially implemented | Branch changes; verify exact-head tests |
+| Secure raw response storage for replay | Not started | Requires approved restricted store and retention policy |
+| Image dimension telemetry | Not started | No decoder currently used in this service |
+| Benchmark 50–100 invoices | Blocked by source availability | Existing 11-case cohort only; no new source data accessible |
+| Human-verified labels and 20% holdout | Not started | Existing labels pending; freeze new split before tuning |
+| Haiku/fallback baseline metrics | Not measurable yet | No verified gold labels or authorized reproducible run |
+| Second-attempt timeout regression | Test added, not run | Run focused local tests |
+| Large-image boundary | Code guard + test added, not run | No historical 400 root-cause evidence |
+| CI / merge / deployment | Not run / not authorized | CI explicitly not requested |
+
+## 11. Known limitations and decisions
+
+- Do not change the primary model, effort setting, prompt semantics, provider order, UI, accounting/posting rules, tenant isolation or evidence lifecycle as part of Phase 1.
+- No image cropping or image preparation was implemented. Phase 2 remains the first place to change image inputs.
+- The new `sales-invoice-schema-v1` is a telemetry identifier for the current schema contract, not a schema redesign.
+- The 10,000,000-byte base64 guard is an Anthropic image-only boundary. Do not apply it to PDFs or silently compress/crop originals.
+- The raw response must not be logged. Secure replay storage is an explicit outstanding acceptance item, not something to work around with logs.
+- Provider comparison/peer agreement is diagnostic only and never replaces human labels.
+- No baseline accuracy percentage, silent-error rate, row-completeness score, latency percentile or cost claim is valid until a labelled benchmark is frozen and actually run.
+- Gemini Free Tier data-use approval is documented in PR #126, but account tier/quota and current production runtime configuration still need separate verification before interpreting any live data.
+- Do not run CI, merge or deploy without explicit instruction.
+
+## 12. Complete instructions for Phase 2
+
+**Phase 2 objective:** evaluate image preparation and intelligent cropping against the Phase 1 baseline, using the locked strategy: original full-page context plus separate header, product-table and footer/totals crops.
+
+Before Phase 2 implementation:
+1. Re-read `docs/ux/RBOS-UI-UX-WORKFLOW.md`, this handover, the accuracy programme, the V2 design and parallel-vision handover from current `main`.
+2. Verify current branch/main/PR state and inspect the exact current `SalesInvoiceCaptureService`, `AnthropicHaikuClient`, Gemini/Groq adapters, source-evidence persistence and tests. Do not assume the Phase 1 branch has been merged.
+3. Close the Phase 1 gaps first: execute focused tests; obtain/securely stage the 50–100 benchmark corpus; complete independent gold labels and freeze the 20% holdout; implement/approve secure raw-response replay storage and image-dimension telemetry; record a reproducible Haiku-primary and fallback baseline. If any gap remains unavailable, document it and do not claim a valid baseline or start tuning.
+4. Preserve the original uploaded bill bytes and current evidence lifecycle immutably. Never overwrite original evidence with processed images.
+5. Build a deterministic, testable image-preparation component that can report source dimensions, orientation, output dimensions, encoding, byte sizes and transformation decisions. Keep derived images transient/model-input artifacts unless separately approved.
+6. Implement the approved input strategy: send the full original page **and** distinct header, product-table and footer/totals crops. Full page must accompany every crop set; crops supplement, never replace, page context. Do not assume fixed row positions; derive regions from page geometry/layout and handle overlap conservatively.
+7. Preserve page ordering and multi-page semantics. Do not crop across page boundaries or lose row continuation context. A missing/uncertain region must not be silently omitted.
+8. Evaluate orientation correction, deskew, conservative enhancement, resizing, JPEG/WebP encoding quality and crop overlap as controlled variables. Never blindly upscale blurry/low-resolution photos. Inspect actual derived images.
+9. Keep provider/model, prompt version, schema version, effort, validation and provider-selection policy fixed. Do not change prompt/schema, Haiku effort, provider order, fallback semantics, UI, accounting or posting rules in Phase 2.
+10. Compare full-page-only against full-page-plus-header/table/footer crops on identical development samples, with identical provider settings. Use the frozen 20% holdout only at the final programme acceptance stage; do not tune on it.
+11. Report per-sample exact critical-field accuracy, row precision/recall/completeness, silent errors, fallback frequency, input/output dimensions and bytes, per-attempt/total latency, tokens and cost. Include negative cases where crops reduce context or split rows.
+12. Add focused unit/contract tests for crop geometry, orientation, boundaries, multi-page handling, row-order preservation, missing regions, source immutability and provider request assembly. Run local focused tests; do not run CI unless explicitly asked.
+13. Update this handover with exact branch/commit, files changed, test results, benchmark sample IDs, comparison results, risks and the chosen image-preparation settings. Do not merge or deploy without separate authorization.
+
+**Phase 2 acceptance:** the complete-page-plus-regions pipeline must be deterministic, preserve the original evidence, have reproducible benchmark comparisons and show measured benefit without a material increase in silent errors. If no improvement is demonstrated, retain the simpler full-page path and document the evidence.
