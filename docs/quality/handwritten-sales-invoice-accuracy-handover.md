@@ -66,7 +66,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 - `src/Rbos.Api/Application/SalesInvoiceImagePreparation.cs` — image decode, EXIF orientation, page/region derivatives, safety bounds, fallback and deterministic benchmark variant selection.
 - `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs` — one-time preparation and shared prepared inputs to the existing providers; privacy-safe preparation telemetry.
 - `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared image blocks for raster and rendered PDF pages; the original PDF remains only in tenant-scoped evidence storage when preparation succeeds.
-- `src/Rbos.Api/Application/GroqVisionClient.cs` — bounded paired full-page/region-overview batching for the configured three-image limit.
+- `src/Rbos.Api/Application/GroqVisionClient.cs` — retains the existing three-image batching for other invoice callers; prepared sales-invoice requests explicitly opt into paired full-page/region-overview batches.
 - `src/Rbos.Api/Rbos.Api.csproj` — explicit SkiaSharp reference, reusing the existing PDFtoImage rendering stack for cross-platform image decode, orientation and lossless crop encoding.
 - `tests/Rbos.UnitTests/SalesInvoiceImagePreparationTests.cs` — region geometry, variants, fallback and cancellation tests.
 - `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs` — verifies full-page and supplemental crop blocks are sent without resending the raster original.
