@@ -5,7 +5,7 @@ namespace Rbos.Api.Application;
 /// <summary>Reads text per actual PDF page number (PdfPig). Pages with almost no text are flagged so they can be OCR'd.</summary>
 public static class PdfPageReader
 {
-    public sealed record PageText(int Page, List<List<string>> Rows, bool NeedsOcr);
+    public sealed record PageText(int Page, List<List<string>> Rows, bool NeedsOcr, double Width, double Height);
 
     public static List<PageText>? Read(byte[] bytes)
     {
@@ -33,7 +33,7 @@ public static class PdfPageReader
                     if (cells.Count > 0) rows.Add(cells);
                 }
                 var extractedText = string.Join(" ", rows.SelectMany(row => row));
-                pages.Add(new(pg.Number, rows, IsUnreliableText(extractedText)));
+                pages.Add(new(pg.Number, rows, IsUnreliableText(extractedText), pg.Width, pg.Height));
             }
             return pages;
         }
