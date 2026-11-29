@@ -465,6 +465,6 @@ The extraction contracts remain distinct:
 - Add Purchase retains its own supplier-invoice prompt/schema and multi-page/purchase-draft handling.
 - Product Catalogue retains its own catalogue/table/PDF prompt/schema through the existing ProductFileReader and AiGateway path.
 
-No generic prompt or schema is introduced. Direct Gemini integrations remain direct; Product Catalogue remains on its existing gateway path. Hydrogen uses LOW thinking and omits unsupported temperature; Flash fallbacks retain deterministic temperature. The shared setting does not establish an accuracy improvement; gold-label evaluation remains separate.
+No generic prompt or schema is introduced. Direct Gemini integrations remain direct; Product Catalogue remains on its existing gateway path. Hydrogen and Gemini 3.8 Flash use LOW thinking; Gemini 3.5 Flash Lite uses MINIMAL. The pinned Gemini 3.x/4 requests omit sampling overrides because custom temperature/top-p/top-k values are ignored. The shared setting does not establish an accuracy improvement; gold-label evaluation remains separate. See follow-up PR #127.
 
 The updated implementation is on the Gemini standardisation branch rebased from current main. Full CI and a synthetic/redacted live Hydrogen smoke remain required before merge/deployment. No production configuration or secrets have been changed.
