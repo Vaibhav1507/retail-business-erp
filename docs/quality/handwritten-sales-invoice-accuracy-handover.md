@@ -5,8 +5,8 @@
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
-**Latest pilot branch:** `experiment/phase1-haiku-11-image-run-20261129`  
-**Latest branch head:** `541aad427602d24271091eb3f1816b5534f1ec91`  
+**Latest working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
+**Latest validated branch head before this handover update:** `94b1cc92177c10bb38a826af4b793c21a08b9597`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
@@ -39,6 +39,21 @@
 ### Diagnostic decision
 
 The repeatable failure is **before response headers**. The next reliability step is a no-cost network-path diagnostic from the same hosted runner (DNS resolution, TCP connect and TLS handshake to the Anthropic API host), with no authenticated Messages request. If those timings are normal, request upload/intermediary/server wait remains the unresolved portion. Do not change provider, image preprocessing, prompt/schema or retry policy based only on this evidence.
+
+## Latest no-cost network and unit-test evidence — 2026-11-29
+
+**Workflow run #46233527562:** [No-paid DNS/TCP/TLS probe + focused tests](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233527562)  
+**Follow-up run #46233622788:** [Synthetic unauthenticated Messages route probe + focused tests](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233622788)
+
+- First hosted-runner probe: DNS 42.15 ms, TCP connect 17.70 ms, TLS handshake 21.16 ms, unauthenticated `HEAD /` first response byte 113.07 ms (`404 Not Found`, expected for the API root).
+- Follow-up hosted-runner probe: DNS 3.70 ms, TCP 1.81 ms, TLS 4.89 ms, `HEAD /` first response byte 62.22 ms. A synthetic 120,117-byte `POST /v1/messages` with an intentionally invalid placeholder key received `400 Bad Request` after 3.28 ms. No real API key, customer data or model invocation was involved.
+- The focused `AnthropicHaikuClientTests` suite passed **9/9** in both no-cost workflows. This includes the three new timing/cancellation/privacy tests, plus the existing request/schema/size/key tests. These were mocked unit tests; no provider calls were made.
+- Interpretation: basic DNS/TCP/TLS connectivity from the hosted runner is healthy, and the public POST route can return an immediate error for a synthetic unauthenticated request. This makes generic runner connectivity an unlikely explanation for the earlier 12-second delays. It does not reproduce a valid authenticated image extraction, and cannot prove whether that path is delayed by image-specific request handling, upload, intermediary behavior or server-side model queue/inference.
+- No further Anthropic Messages calls were made after the two S10/S11 diagnostic reruns. General `rbos-ci` was not triggered. The no-cost workflow's automatic push trigger has been disabled; future runs require explicit manual confirmation.
+
+### Updated reliability conclusion
+
+The verified evidence now separates the problem into two parts: (1) DNS/TCP/TLS and a generic unauthenticated HTTP request are fast from the hosted runner; (2) the real authenticated image Messages calls for S10/S11 are cancelled before response headers at approximately 12 seconds. The remaining suspect is specific to the authenticated image Messages request path, but the evidence is not sufficient to name image decoding, request upload, rate limiting, model queueing or inference as the root cause. No HTTP response or request ID was obtained from the timed-out calls.
 
 ## Latest Phase 1 execution — 2026-11-29
 
@@ -86,9 +101,9 @@ The pilot branch now adds privacy-safe timing around the direct Anthropic HTTP e
 - Body-read network failures record exception type, HTTP status/request ID when available and phase timings.
 - No request body, prompt, extracted value, raw response, provider error body, key or invoice content is logged.
 
-Focused unit tests were added for cancellation before headers, pre-header network failure without exception-message leakage, and timing metadata on successful responses. The tests are **not yet executed**. This environment has no .NET SDK and cannot reach GitHub to check out the repository; no CI workflow was triggered, in line with the RBOS instruction that the owner checks CI unless explicitly asked to run it.
+Focused unit tests were added for cancellation before headers, pre-header network failure without exception-message leakage, and timing metadata on successful responses. The full `AnthropicHaikuClientTests` suite was executed in Actions runs #46233527562 and #46233622788: **9 passed, 0 failed**. These tests use mocked handlers and make no provider calls. General `rbos-ci` remains untriggered.
 
-The new instrumentation was executed in the two diagnostic workflows listed above. It established that all four attempts were cancelled before response headers. It cannot independently split DNS, TCP/TLS setup, request upload and intermediary/Anthropic server wait within HttpClient.SendAsync. The original failure is therefore narrowed to the pre-header phase but not fully attributed.
+The new instrumentation was executed in the two diagnostic workflows listed above. It established that all four attempts were cancelled before response headers. The separate no-cost runner probes measured DNS/TCP/TLS and a generic unauthenticated POST as fast. The remaining delay is specific to the authenticated image Messages path, but the exact internal cause is not proven.
 
 **Code changes on this branch:** `src/Rbos.Api/Application/AnthropicHaikuClient.cs`, `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`.
 **Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
@@ -96,7 +111,7 @@ The new instrumentation was executed in the two diagnostic workflows listed abov
 
 - Added privacy-safe pre-header and response-body timing/classification in AnthropicHaikuClient and focused tests for cancellation before headers, transport failure before headers and successful response timing.
 - Changed files: `src/Rbos.Api/Application/AnthropicHaikuClient.cs` and `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`; result and execution ledger also updated.
-- The code compiled and the S10/S11 diagnostic integration test passed as a harness test in run #46233256629. The focused `AnthropicHaikuClientTests` unit tests are still pending; do not claim those passed. No general `rbos-ci` workflow was triggered.
+- The code compiled; the S10/S11 diagnostic integration test ran in #46233256629 (harness passed, extraction timed out) and the focused `AnthropicHaikuClientTests` suite passed 9/9 in #46233527562 and #46233622788. No general `rbos-ci` workflow was triggered.
 - Owner-side focused test command: `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
 - Two explicit S10/S11 diagnostic runs were made after the original pilot (8 request attempts total); US$0.64 cumulative budget was reserved, actual provider charge is unknown because no usage was returned. No production config changes, merge or deployment resulted.
 
