@@ -1,20 +1,20 @@
 name: Phase 1 Haiku timeout fallback regression test
 
 on:
-  push:
-    branches:
-      - experiment/phase1-phase1-close-nonpaid-checks-20261129
-    paths:
-      - ".github/workflows/phase1-timeout-fallback-regression.yml"
-      - "tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs"
-      - "src/Rbos.Api/Application/SalesInvoiceCaptureService.cs"
-      - "src/Rbos.Api/Application/AnthropicHaikuClient.cs"
+  workflow_dispatch:
+    inputs:
+      confirm_mocked_regression_only:
+        description: Run the mocked timeout/fallback contract test only (no provider calls)
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   focused-regression:
+    if: ${{ inputs.confirm_mocked_regression_only == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
