@@ -168,6 +168,8 @@ public sealed class SalesInvoiceCaptureService(
             var imagePreparation = SalesInvoiceImagePreparation.Prepare(mime, bytes, ct);
             IReadOnlyList<SalesInvoicePreparedImage>? preparedImages =
                 imagePreparation.UsedFallback ? null : imagePreparation.Images;
+            IReadOnlyList<SalesInvoicePreparedImage>? standardProviderImages = preparedImages?
+                .Where(image => image.Region != "region_overview").ToArray();
             log.LogInformation(
                 "Sales invoice image preparation completed. Outcome {Outcome}, fallback {UsedFallback}, source pages {PageCount}, prepared images {ImageCount}, output bytes {OutputBytes}, preparation elapsed {PreparationMs}ms, source bytes {SourceBytes}, trace {TraceId}",
                 imagePreparation.Outcome, imagePreparation.UsedFallback, imagePreparation.SourcePageCount,
@@ -185,10 +187,10 @@ public sealed class SalesInvoiceCaptureService(
             var geminiKey = GetSalesInvoiceGeminiShadowApiKey(cfg);
             var geminiModel = VisionProviderFallback.GetGeminiModel(cfg);
             var groqKey = GetSalesInvoiceGroqShadowApiKey(cfg);
-            var haikuTask = RunHaikuAttemptAsync(mime, bytes, preparedImages, budgetToken, ct);
+            var haikuTask = RunHaikuAttemptAsync(mime, bytes, standardProviderImages, budgetToken, ct);
             var geminiTask = geminiKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Gemini", geminiModel, "not_enabled", null, 0))
-                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, preparedImages, budgetToken, ct);
+                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, standardProviderImages, budgetToken, ct);
             var groqTask = groqKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "not_enabled", null, 0))
                 : RunGroqAttemptAsync(groqKey, mime, bytes, preparedImages, budgetToken, ct);
