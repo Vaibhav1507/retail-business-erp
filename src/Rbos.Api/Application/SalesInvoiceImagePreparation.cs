@@ -173,8 +173,15 @@ public static class SalesInvoiceImagePreparation
             var totalBytes = output.Sum(item => (long)item.Bytes.Length);
             if (output.Any(item => item.Bytes.Length > MaxPreparedImageBytes))
                 return Fallback(timer, "prepared_image_exceeds_provider_limit");
-            if (totalBytes > MaxPreparedPayloadBytes)
-                return Fallback(timer, "prepared_payload_exceeds_safe_limit");
+
+            var standardProviderBytes = output
+                .Where(item => item.Region != "region_overview")
+                .Sum(item => (long)item.Bytes.Length);
+            var groqProviderBytes = output
+                .Where(item => item.Region is "full_page" or "region_overview")
+                .Sum(item => (long)item.Bytes.Length);
+            if (standardProviderBytes > MaxPreparedPayloadBytes || groqProviderBytes > MaxPreparedPayloadBytes)
+                return Fallback(timer, "provider_payload_exceeds_safe_limit");
 
             timer.Stop();
             return new SalesInvoiceImagePreparationResult(
