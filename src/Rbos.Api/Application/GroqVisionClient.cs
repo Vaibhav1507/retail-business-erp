@@ -70,18 +70,23 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         string prompt,
         string freeTierApiKey,
         string freeTierModel,
-        CancellationToken ct) =>
-        ExtractInvoiceCoreAsync(pages, prompt, freeTierApiKey, freeTierModel, ct);
+        CancellationToken ct,
+        int maxImagesPerRequest = 3) =>
+        ExtractInvoiceCoreAsync(pages, prompt, freeTierApiKey, freeTierModel, ct, maxImagesPerRequest);
 
     async Task<JsonNode?> ExtractInvoiceCoreAsync(
         IReadOnlyList<(string Mime, byte[] Bytes)> pages,
         string prompt,
         string? apiKey,
         string model,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxImagesPerRequest = 3)
     {
-        // Up to six source pages × two paired inputs (full page + region overview).
-        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 12) return null;
+        if (maxImagesPerRequest is < 1 or > 3) return null;
+        // Default/general extraction retains its existing six-image input cap. The
+        // prepared sales-invoice path sends two paired images per source page (up to 6 pages).
+        var maxInputImages = maxImagesPerRequest == 2 ? 12 : 6;
+        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 || pages.Count > maxInputImages) return null;
         var images = new List<string>();
         foreach (var (mime, bytes) in pages)
         {
@@ -102,13 +107,13 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
                 if (mime is not ("image/jpeg" or "image/png" or "image/webp")) return null;
                 images.Add("data:" + mime + ";base64," + Convert.ToBase64String(bytes));
             }
-            if (images.Count > 12) return null;
+            if (images.Count > maxInputImages) return null;
         }
 
         var partials = new List<JsonNode?>();
-        // Prepared input is ordered as [full page, region overview] per page. Pairing
-        // preserves each page's context in one request and avoids duplicate row merges.
-        foreach (var batch in images.Chunk(2))
+        // Prepared sales-invoice input is ordered as [full page, region overview] per page.
+        // Pairing preserves each page's context and avoids duplicate row merges.
+        foreach (var batch in images.Chunk(maxImagesPerRequest))
         {
             ct.ThrowIfCancellationRequested();
             partials.Add(await CallAsync(batch, prompt, ct, apiKey, model));
