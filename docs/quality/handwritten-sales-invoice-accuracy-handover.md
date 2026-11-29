@@ -23,7 +23,7 @@
 ## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
 
 **Working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Implementation status:** implemented on the feature branch; latest-code CI build and backend unit tests passed, PostgreSQL integration and container-build jobs still running; provider benchmark pending  
+**Implementation status:** implemented on the feature branch; full CI passed on the complete Phase 2 code; controlled provider benchmark pending  
 **Merge/deployment status:** not merged; not deployed
 
 ### Scope delivered in source
@@ -75,15 +75,15 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 ### Validation status
 
 - Source-level integration and handover updates are staged on the feature branch.
-- CI run [#46258199741](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258199741) passed all jobs on the earlier incremental-PDF implementation head: 227 backend unit tests, 191 PostgreSQL integration tests, frontend pipeline and deployment-container build.
-- Latest-code CI run [#46258432455](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258432455), on code commit `b5f11a9bf1f5f7622228d1ff158db31afce95650`, has passed frontend, solution build and backend unit tests. PostgreSQL integration tests and deployment-container build were still running at this handover update. This run includes the PDF page-dimension preflight, incremental rendering, scoped Groq pairing and Groq pairing test.
+- Full CI run [#46258443241](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258443241), on the complete Phase 2 code (commit `a7f9253b40433201987d7f06b32d65fbde638ddb`), passed all jobs: Release solution build, **228 backend unit tests**, deployment-container build (no push), PostgreSQL migrations, **191 PostgreSQL integration tests**, frontend TypeScript, frontend tests, lint, production build and dependency audit.
 - The separate handwritten dataset-code tests passed; the encrypted-image decrypt/verification step was skipped. No raw image data was exposed by CI.
+- Build completed with warnings only: three obsolete SkiaSharp `DrawBitmap` overload warnings introduced in the new image-preparation component, plus existing nullable/platform compatibility warnings. No build or test failures.
 - Provider benchmark has not been run; no paid model calls were made.
 - Merge, deployment and production validation have not occurred.
 
 ### Phase 3 handover instructions
 
-1. First complete Phase 2 CI and inspect any build/test findings. Fix them before running the provider benchmark.
+1. Phase 2 CI is green. Before any provider benchmark, use the exact S01–S11 sample set and independently adjudicate ground truth; do not use the encrypted source archive or draft labels as if they were verified.
 2. Keep the exact S01–S11 sample set and the existing original-only baseline. Do not treat the draft label CSV as ground truth; obtain independent adjudication before calculating accuracy.
 3. Compare the six input conditions above on identical samples, one input variable at a time. Include the preprocessing-only comparison only where a safe, justified transform is implemented and its output can be inspected; do not add deskew or tonal transforms merely to fill a benchmark cell.
 4. Report field presence separately from exact-match correctness, physical row count/completeness, duplicate or omitted rows, silent value shifts, latency, request/derivative bytes, tokens and cost. Keep provider timeouts separate from extraction quality.
@@ -97,7 +97,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `1dde72719ea82490ae3eb256490c48c80bb5a418` (PR #132 Phase 1 close-out merged)  
 **Latest working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Latest working branch head before this handover update:** `a7f9253b40433201987d7f06b32d65fbde638ddb`  
+**Latest working branch head before this handover update:** `094c2fed83ac69e160a5fae0955aefdc2ab95085`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
