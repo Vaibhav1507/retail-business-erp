@@ -62,8 +62,16 @@ public static class VisionProviderFallback
     public static IReadOnlyList<string> ItemTagGeminiModels(IConfiguration cfg) => GeminiModels(cfg);
     public static IReadOnlyList<string> SalesInvoiceGeminiModels(IConfiguration cfg) => GeminiModels(cfg);
 
-    static string ReadModel(string? configured, string fallback) =>
-        string.IsNullOrWhiteSpace(configured) ? fallback : configured.Trim();
+    static string ReadModel(string? configured, string fallback)
+    {
+        static bool Obsolete(string? model) =>
+            string.Equals(model?.Trim(), "gemini-flash-latest", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(model?.Trim(), "gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase);
+
+        return string.IsNullOrWhiteSpace(configured) || Obsolete(configured)
+            ? fallback
+            : configured.Trim();
+    }
 
     public static async Task<JsonNode?> ExecuteAsync(
         string feature,
