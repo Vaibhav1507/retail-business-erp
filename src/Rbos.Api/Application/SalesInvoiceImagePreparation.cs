@@ -121,6 +121,8 @@ public static class SalesInvoiceImagePreparation
                 if (image.Width < MinRegionDimension || image.Height < MinRegionDimension ||
                     image.Width > MaxDecodedDimension || image.Height > MaxDecodedDimension)
                     return Fallback(timer, "image_dimensions_out_of_bounds");
+                if (!HasSufficientVisualContent(image))
+                    return Fallback(timer, "image_quality_check_failed");
 
                 using var stream = new MemoryStream();
                 image.Save(stream, new PngEncoder());
@@ -139,6 +141,8 @@ public static class SalesInvoiceImagePreparation
                 if (page.Width < MinRegionDimension || page.Height < MinRegionDimension ||
                     page.Width > MaxDecodedDimension || page.Height > MaxDecodedDimension)
                     return Fallback(timer, "rendered_page_dimensions_out_of_bounds");
+                if (!HasSufficientVisualContent(page))
+                    return Fallback(timer, "rendered_page_quality_check_failed");
 
                 output.Add(Encode(page, pageNumber, "full_page",
                     new Rectangle(0, 0, page.Width, page.Height)));
@@ -200,6 +204,28 @@ public static class SalesInvoiceImagePreparation
             // Preparation is an enhancement, never a reason to lose the existing extraction path.
             return Fallback(timer, "preparation_failed_" + error.GetType().Name);
         }
+    }
+
+    static bool HasSufficientVisualContent(Image<Rgba32> image)
+    {
+        var background = image[0, 0];
+        var samples = 0;
+        var varied = 0;
+        for (var y = 0; y < image.Height; y += 8)
+        {
+            for (var x = 0; x < image.Width; x += 8)
+            {
+                samples++;
+                var pixel = image[x, y];
+                var difference = Math.Abs(pixel.R - background.R) +
+                    Math.Abs(pixel.G - background.G) + Math.Abs(pixel.B - background.B);
+                if (difference >= 36) varied++;
+            }
+        }
+
+        // Only reject effectively uniform pages. This is a safety fallback, not a
+        // handwriting-confidence score and it does not alter pixel values.
+        return varied >= Math.Max(3, samples / 1000);
     }
 
     static Rectangle VerticalRegion(int width, int height, double top, double bottom)
