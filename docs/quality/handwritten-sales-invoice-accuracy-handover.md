@@ -6,7 +6,7 @@
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
 **Latest pilot branch:** `experiment/phase1-haiku-11-image-run-20261129`  
-**Latest pilot branch head before handover update:** `ff86d55cda7112cb2175db077d403a81158bca8e`  
+**Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
 > **Current checkpoint supersedes older execution-state statements below.** Earlier sections are retained as design/history unless explicitly updated. In particular, the S01–S11 source archive is now in the repository as encrypted ciphertext and the real Haiku-only pilot has run. Do not use the old “no source archive accessible/no provider call/no test execution” checkpoint as the current state.
@@ -111,7 +111,7 @@ Implementation/configuration/tests inspected:
 - `tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs`
 - `tests/Rbos.UnitTests/Rbos.UnitTests.csproj`
 
-Live GitHub discovery confirmed the working branch was created from current `main` and has no divergence behind the base. The branch includes implementation commits plus documentation-only handover updates. No PR was opened, no CI was triggered, and no merge/deployment was performed.
+Historical note: the initial Phase 1 implementation branch was created from its then-current `main`. PR #131 was subsequently merged. The separate pilot branch now contains the live runner, sanitized report and documentation; no PR was opened for it and no merge/deployment was performed.
 
 ## 4. Complete extraction flow traced
 
@@ -149,7 +149,7 @@ Live GitHub discovery confirmed the working branch was created from current `mai
 - Image width/height/dimension telemetry. The current request path records MIME and byte sizes but does not decode dimensions. Anthropic's published maximum image dimensions are 8,000 × 8,000; the current upload path does not pre-validate those dimensions.
 - An immutable per-extraction telemetry record joining every attempt, raw response, final extraction and validation result in a restricted replay store.
 - A reproducible cost calculation. Token counts are captured where providers return them, but a date-stamped price schedule and complete per-attempt cost calculation have not been added.
-- A benchmark runner/report and a human-label adjudication workflow.
+- A human-label adjudication workflow. The 11-image Haiku-only pilot runner and sanitized result report were added on the dedicated pilot branch; no raw response replay store was added.
 
 ## 6. Deterministic validation baseline
 
@@ -314,7 +314,7 @@ Before Phase 2 implementation:
 **Phase 2 acceptance:** the complete-page-plus-regions pipeline must be deterministic, preserve the original evidence, have reproducible benchmark comparisons and show measured benefit without a material increase in silent errors. If no improvement is demonstrated, retain the simpler full-page path and document the evidence.
 
 
-## 11. Live execution checkpoint — 2026-11-29
+## 11. Historical live execution checkpoint — 2026-11-29 (superseded by the latest Phase 1 execution at the top of this file)
 
 ### Repository state verified
 
@@ -370,7 +370,7 @@ The owner supplied the final missing image for the current 11-bill batch. The co
 The 11 images are sufficient to start a **small preliminary development-batch review**. They are not sufficient for a statistically reliable benchmark or the originally planned untouched 20% holdout. Treat any single-review transcription as provisional, exclude uncertain fields from exact-match scoring, and expand the corpus when further invoices become available. The photos remain outside Git and must be placed in an approved private store before repeatable automated benchmark runs or provider replay.
 
 
-## Phase 1 execution checkpoint — 2026-11-29
+## Historical Phase 1 execution checkpoint — 2026-11-29 (superseded by the latest Phase 1 execution at the top of this file)
 
 ### 11-image pilot corpus
 
@@ -417,7 +417,7 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 - The dataset integrity workflow was manually run after PR #131 merged: Actions run #46229214507 completed successfully. It performs no provider calls. The separate Haiku 11-image run is Actions run #46231168653 and is documented above.
 - The 11-image pilot remains development-only, labels remain provisional, and there is no accuracy baseline or valid holdout. Phase 1 remains in progress; Phase 2 remains gated.
 
-## Latest CI follow-up — 2026-11-29
+## Historical CI follow-up — 2026-11-29 (superseded by the latest Phase 1 execution at the top of this file)
 
 - PR #131 is merged to `main` at `4c5330fabd0db99c21ef16aaf7a6105fe909dc83`. The pilot harness/results are on `experiment/phase1-haiku-11-image-run-20261129`; this branch is being prepared for review. No production deployment was performed.
 - The first dataset-code CI run (#46228477524) failed only because the validator error text said “11 JPEGs” while the test expected the format-neutral “11 images”. The archive itself decrypted and validated in the first two tests; the failure was an assertion-message mismatch, not a cryptographic or image-validation failure.
