@@ -227,6 +227,11 @@ public sealed class SalesInvoiceCaptureService(
                 ComparisonMismatchCount(haikuVsGroq), ComparisonMismatchSummary(haikuVsGroq),
                 ComparisonMismatchCount(geminiVsGroq), ComparisonMismatchSummary(geminiVsGroq),
                 timer.ElapsedMilliseconds, Activity.Current?.TraceId.ToString());
+            log.LogInformation(
+                "Sales invoice validation completed. Final state {FinalState}, extracted rows {RowCount}, review issue count {ReviewIssueCount}, review issue fields [{ReviewIssueFields}], selected provider {SelectedProvider}, trace {TraceId}",
+                needsAttention ? "NeedsAttention" : "ReadyForReview", lines.Count, reviewIssues.Count,
+                string.Join(",", reviewIssues.Select(issue => issue.Field).Distinct(StringComparer.Ordinal)),
+                providerName, Activity.Current?.TraceId.ToString());
             if (timer.ElapsedMilliseconds > latencySloMs)
                 log.LogWarning("Sales invoice extraction exceeded its configured latency SLO. Total {TotalMs}ms, target {LatencySloMs}ms",
                     timer.ElapsedMilliseconds, latencySloMs);
@@ -403,15 +408,16 @@ public sealed class SalesInvoiceCaptureService(
             catch (AnthropicApiException error)
             {
                 log.LogWarning(
-                    "Haiku sales-invoice attempt failed. Attempt {Attempt}, HTTP {StatusCode}, request {RequestId}, transient {Transient}",
-                    attempt, (int?)error.StatusCode, error.RequestId, error.IsTransient);
+                    "Haiku sales-invoice attempt failed. Attempt {Attempt} of {MaximumAttempts}, HTTP {StatusCode}, error type {ProviderErrorType}, request {RequestId}, transient {Transient}, retrying {Retrying}, elapsed {ElapsedMs}ms",
+                    attempt, maximumAttempts, (int?)error.StatusCode, error.ErrorType, error.RequestId,
+                    error.IsTransient, error.IsTransient && attempt < maximumAttempts, attemptTimer.ElapsedMilliseconds);
                 if (!error.IsTransient || attempt == maximumAttempts) return null;
             }
             catch (HttpRequestException error) when (attempt < maximumAttempts &&
                 (error.StatusCode is null || (int)error.StatusCode >= 500 || (int)error.StatusCode is 408 or 425 or 429))
             {
-                log.LogWarning("Haiku sales-invoice network attempt failed. Attempt {Attempt}, HTTP {StatusCode}.",
-                    attempt, (int?)error.StatusCode);
+                log.LogWarning("Haiku sales-invoice network attempt failed. Attempt {Attempt} of {MaximumAttempts}, HTTP {StatusCode}, elapsed {ElapsedMs}ms.",
+                    attempt, maximumAttempts, (int?)error.StatusCode, attemptTimer.ElapsedMilliseconds);
             }
             catch (OperationCanceledException)
             {
@@ -422,7 +428,8 @@ public sealed class SalesInvoiceCaptureService(
             }
             catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or FormatException)
             {
-                log.LogWarning("Haiku sales-invoice response was unusable. Error type {ErrorType}.", error.GetType().Name);
+                log.LogWarning("Haiku sales-invoice response was unusable. Attempt {Attempt}, error type {ErrorType}, elapsed {ElapsedMs}ms.",
+                    attempt, error.GetType().Name, attemptTimer.ElapsedMilliseconds);
                 return null;
             }
         }
