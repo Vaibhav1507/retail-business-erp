@@ -111,6 +111,8 @@ public sealed class SalesInvoiceCaptureService(
 
     public const string ExtractionPromptVersion = "sales-invoice-vision-v2";
     public const string ExtractionSchemaVersion = "sales-invoice-schema-v1";
+    // Exposed read-only so the isolated benchmark harness uses the exact production prompt.
+    public static string ExtractionPrompt => Prompt;
 
     const string Prompt = """
         Read the complete image as one already-issued customer sales bill for an Indian retail shop.
@@ -165,36 +167,24 @@ public sealed class SalesInvoiceCaptureService(
                 "Sales invoice source metadata. Input bytes {InputBytes}, media type {MediaType}, image width {ImageWidth}, image height {ImageHeight}, trace {TraceId}",
                 bytes.Length, mime, imageDimensions?.Width, imageDimensions?.Height, Activity.Current?.TraceId.ToString());
 
-            var imagePreparation = SalesInvoiceImagePreparation.Prepare(
-                mime, bytes, GetSalesInvoiceGroqShadowApiKey(cfg) is not null, ct);
-            IReadOnlyList<SalesInvoicePreparedImage>? preparedImages =
-                imagePreparation.UsedFallback ? null : imagePreparation.Images;
-            IReadOnlyList<SalesInvoicePreparedImage>? standardProviderImages = preparedImages?
-                .Where(image => image.Region != "region_overview").ToArray();
-            log.LogInformation(
-                "Sales invoice image preparation completed. Outcome {Outcome}, fallback {UsedFallback}, source pages {PageCount}, prepared images {ImageCount}, output bytes {OutputBytes}, preparation elapsed {PreparationMs}ms, source bytes {SourceBytes}, trace {TraceId}",
-                imagePreparation.Outcome, imagePreparation.UsedFallback, imagePreparation.SourcePageCount,
-                imagePreparation.Images.Count, imagePreparation.OutputBytes, imagePreparation.ElapsedMilliseconds,
-                bytes.Length, Activity.Current?.TraceId.ToString());
-
             using var requestBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             requestBudget.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(
                 cfg.GetValue("AiPerformance:SalesInvoiceTotalProviderBudgetSeconds", 25), 5, 25)));
             var budgetToken = requestBudget.Token;
             var providerTimer = Stopwatch.StartNew();
 
-            // Readers receive the same prepared visual evidence derived from the untouched upload.
+            // All enabled readers receive the same untouched source image concurrently.
             // Shadow readers never receive Haiku's answer and never influence its extraction.
             var geminiKey = GetSalesInvoiceGeminiShadowApiKey(cfg);
             var geminiModel = VisionProviderFallback.GetGeminiModel(cfg);
             var groqKey = GetSalesInvoiceGroqShadowApiKey(cfg);
-            var haikuTask = RunHaikuAttemptAsync(mime, bytes, standardProviderImages, budgetToken, ct);
+            var haikuTask = RunHaikuAttemptAsync(mime, bytes, budgetToken, ct);
             var geminiTask = geminiKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Gemini", geminiModel, "not_enabled", null, 0))
-                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, standardProviderImages, budgetToken, ct);
+                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, budgetToken, ct);
             var groqTask = groqKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "not_enabled", null, 0))
-                : RunGroqAttemptAsync(groqKey, mime, bytes, preparedImages, budgetToken, ct);
+                : RunGroqAttemptAsync(groqKey, mime, bytes, budgetToken, ct);
 
             var attempts = await Task.WhenAll(haikuTask, geminiTask, groqTask);
             providerTimer.Stop();
@@ -358,8 +348,7 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunHaikuAttemptAsync(
-        string mime, byte[] original, IReadOnlyList<SalesInvoicePreparedImage>? preparedImages,
-        CancellationToken budgetToken, CancellationToken requestToken)
+        string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
     {
         if (!haiku.Available)
             return new SalesInvoiceProviderAttempt("Anthropic", "claude-haiku-5-5", "not_configured", null, 0);
@@ -367,7 +356,7 @@ public sealed class SalesInvoiceCaptureService(
         var timer = Stopwatch.StartNew();
         try
         {
-            var result = await ExtractWithHaikuRetryAsync(mime, original, preparedImages, budgetToken);
+            var result = await ExtractWithHaikuRetryAsync(mime, original, budgetToken);
             if (result?.Extraction is null || !HasUsableLines(result.Extraction))
                 return new SalesInvoiceProviderAttempt("Anthropic", result?.Model ?? "claude-haiku-5-5", "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
 
@@ -392,9 +381,7 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunGeminiAttemptAsync(
-        string apiKey, string model, string mime, byte[] original,
-        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages,
-        CancellationToken budgetToken, CancellationToken requestToken)
+        string apiKey, string model, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
     {
         var timer = Stopwatch.StartNew();
         using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
@@ -403,7 +390,7 @@ public sealed class SalesInvoiceCaptureService(
         try
         {
             var result = await ExtractWithGeminiAsync(
-                apiKey, model, mime, original, preparedImages, attemptBudget.Token);
+                apiKey, model, mime, original, attemptBudget.Token);
             if (!HasUsableLines(result))
                 return new SalesInvoiceProviderAttempt("Gemini", model, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
             return new SalesInvoiceProviderAttempt("Gemini", model, "success", result, timer.ElapsedMilliseconds);
@@ -428,9 +415,7 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunGroqAttemptAsync(
-        string apiKey, string mime, byte[] original,
-        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages,
-        CancellationToken budgetToken, CancellationToken requestToken)
+        string apiKey, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
     {
         var timer = Stopwatch.StartNew();
         using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
@@ -438,15 +423,8 @@ public sealed class SalesInvoiceCaptureService(
             cfg.GetValue("AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds", 10), 3, 15)));
         try
         {
-            IReadOnlyList<(string Mime, byte[] Bytes)> groqImages = preparedImages is { Count: > 0 }
-                ? preparedImages
-                    .Where(image => image.Region is "full_page" or "region_overview")
-                    .Select(image => (Mime: image.MimeType, Bytes: image.Bytes))
-                    .ToArray()
-                : new[] { (Mime: mime, Bytes: original) };
             var result = await groq.ExtractInvoiceAsync(
-                groqImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token,
-                maxImagesPerRequest: 2);
+                [(mime, original)], Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
             if (!HasUsableLines(result))
                 return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
             return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "success", result, timer.ElapsedMilliseconds);
@@ -471,8 +449,7 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<AnthropicSalesInvoiceResult?> ExtractWithHaikuRetryAsync(
-        string mime, byte[] original,
-        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages, CancellationToken ct)
+        string mime, byte[] original, CancellationToken ct)
     {
         const int maximumAttempts = 2;
         var timeoutSeconds = Math.Clamp(
@@ -491,8 +468,7 @@ public sealed class SalesInvoiceCaptureService(
                 var result = await haiku.ExtractAsync(
                     mime, original, BuildAnthropicResponseJsonSchema(),
                     Prompt,
-                    attemptBudget.Token,
-                    preparedImages);
+                    attemptBudget.Token);
                 if (result is not null)
                 {
                     log.LogInformation("Haiku sales-invoice attempt completed. Attempt {Attempt}, elapsed {ElapsedMs}ms, stop reason {StopReason}.",
@@ -556,26 +532,18 @@ public sealed class SalesInvoiceCaptureService(
         new(value.ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
 
     async Task<JsonNode?> ExtractWithGeminiAsync(
-        string apiKey, string model, string mime, byte[] bytes,
-        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages, CancellationToken ct)
+        string apiKey, string model, string mime, byte[] bytes, CancellationToken ct)
     {
         var prompt = Prompt;
-        var parts = new JsonArray();
-        if (preparedImages is { Count: > 0 })
-        {
-            foreach (var image in preparedImages)
-                parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = image.MimeType, ["data"] = Convert.ToBase64String(image.Bytes) } });
-        }
-        else
-        {
-            parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = mime, ["data"] = Convert.ToBase64String(bytes) } });
-        }
-        parts.Add(new JsonObject { ["text"] = prompt });
         var body = new JsonObject
         {
             ["contents"] = new JsonArray(new JsonObject
             {
-                ["parts"] = parts
+                ["parts"] = new JsonArray
+                {
+                    new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = mime, ["data"] = Convert.ToBase64String(bytes) } },
+                    new JsonObject { ["text"] = prompt }
+                }
             }),
             ["generationConfig"] = new JsonObject
             {
