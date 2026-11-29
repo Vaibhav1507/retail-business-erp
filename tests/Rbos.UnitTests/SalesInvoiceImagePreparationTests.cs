@@ -33,7 +33,7 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void SelectVariant_AlwaysKeepsFullPageForSupplementalCropExperiments()
     {
-        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var image = InvoiceLikeImage();
         using var source = new MemoryStream();
         image.SaveAsPng(source);
         var prepared = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
@@ -56,7 +56,7 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void Prepare_WithoutGroqShadow_DoesNotBuildRegionOverview()
     {
-        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var image = InvoiceLikeImage();
         using var source = new MemoryStream();
         image.SaveAsPng(source);
 
