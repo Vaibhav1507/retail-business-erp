@@ -6,7 +6,7 @@
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
 **Latest working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
-**Latest working branch head before this handover update:** `d451e89021d052ca80df0c3e18252a4295028594`  
+**Latest working branch head before this handover update:** `c88e1687d6248aa34f4998674ae7aba9d78fc98b`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
@@ -431,38 +431,38 @@ Before Phase 2 implementation:
 ### Benchmark source availability and existing automation
 
 - A recursive Git tree inspection found no S01–S11 source photographs or benchmark image archive in the repository. The only invoice-like image under Git is the unrelated E2E fixture `web/e2e/test-invoice.png`; it is not the handwritten source corpus.
-- The current Project/conversation/Library file search did not locate the S01–S11 originals. A printed purchase tax invoice PDF was found but is outside the customer handwritten-sales-bill benchmark and was not used.
-- The corpus document and source-review document describe 11 historical photos and seven old app comparisons, but every source transcription is provisional; none is independently adjudicated gold truth. The old source-review note that photos were re-uploaded in the 2026-11-28 conversation does not make those bytes available in this execution.
-- No new samples were invented, and no source images or PII were added to Git.
+- This was an initial availability checkpoint and is superseded. The user re-supplied all 11 originals; they are now mapped one-to-one to S01–S11 using the exact byte lengths/dimensions in the verified encrypted dataset. The mapping is documented in `handwritten-sales-bill-source-mapping-and-review-notes-2026-11-29.md`.
+- The first-pass 203-field/row label CSV is `handwritten-sales-bill-first-pass-label-review-2026-11-29.csv`; 80 entries are pending, 81 uncertain and 42 not-present. No field is marked verified. The historical seven app-output comparisons remain provisional and distinct from the complete 11-image pilot cohort.
+- Original camera photos remain outside Git as plaintext. Only the AES-256-GCM encrypted dataset is stored in the public repository; it is decrypted on an ephemeral runner and deleted after execution. Do not mistake encrypted-ciphertext availability for an approved private source/replay store.
 - The existing `.github/workflows/handwritten-bill-model-benchmark.yml` is not an acceptable Phase 1 baseline as-is: it downloads exactly 11 samples, runs Haiku 5.5 followed by Gemini 3.8 Flash sequentially, and its manual input explicitly authorises up to 22 paid requests. Current `main` instead uses the shared Gemini Hydrogen model for the shadow reader. The workflow produces extracted-field/metrics artifacts with seven-day retention; that is not an approved secure replay store. It was not run.
 
 ### Phase 1 implementation and evidence status
 
 - The existing Phase 1 branch code adds Anthropic input/base64/request-body byte telemetry, stop-reason/token capture, safe HTTP diagnostics, a preflight guard for base64-encoded images above 10,000,000 bytes, prompt/schema identifiers, provider statuses/selection, retry/timeout outcomes, timings and final validation-state logging.
 - The existing inexpensive deterministic review checks were confirmed in the service. They warn on selected missing/implausible/inconsistent fields and do not silently correct values or bypass the normal sale-posting gate.
-- Gemini and Groq clients already emit token-usage logs, but the service does not consolidate all provider attempt metadata into one immutable, extraction-correlated replay record. No raw-response persistence, image width/height telemetry, secure replay store, retention/deletion enforcement, dated cost calculator or full benchmark report is implemented.
-- The 10,000,000-byte base64 preflight makes an image-size rejection deterministic, but dimensions are not inspected. No historic Anthropic request IDs/logs were available to prove the cause of the reported historical HTTP 400s.
-- Static inspection shows the second internal Haiku attempt timeout is classified as a provider timeout when the original caller request has not been cancelled, allowing the existing fallback selector to proceed. The regression test for transient first-attempt failure followed by second-attempt timeout was added but has not been executed; this is not yet runtime proof.
-- Focused tests were added/updated on the branch, but they have not been executed. A local repository checkout/.NET test runtime was not available through this execution environment. CI was deliberately not triggered under the programme rule.
-- A Haiku-only 11-image pilot is now measured (see latest execution above and linked report). No Gemini/Groq comparison or fallback baseline was run in this pilot.
+- Gemini and Groq clients already emit token-usage logs, but the service does not consolidate all provider attempt metadata into one immutable, extraction-correlated replay record. No raw-response persistence, secure replay store, retention/deletion enforcement, dated per-attempt cost calculator or full accuracy report is implemented. PNG/JPEG/WebP source dimensions are now read from image headers and included in pilot telemetry; the original source bytes are not transformed.
+- The 10,000,000-byte base64 preflight makes an image-size rejection deterministic. Source dimensions are now captured for PNG/JPEG/WebP, but there is not yet an 8,000×8,000 dimension rejection guard. No historical Anthropic request IDs/logs were available to prove the cause of the reported HTTP 400s.
+- The second internal Haiku attempt timeout is classified as a provider timeout when the original caller request has not been cancelled, allowing the existing fallback selector to proceed. The regression test for transient first-attempt failure followed by second-attempt timeout passed in Actions run #46234365741 (1/1) and again in combined focused run #46234508422.
+- Focused client tests passed 9/9 in Actions runs #46233527562 and #46233622788. The timeout/fallback contract test passed 1/1 in #46234365741. The combined exact-head focused suite passed 10/10 in #46234508422. No full repository `rbos-ci` workflow was run.
+- A Haiku-only 11-image pilot is measured (9/11 structured extractions, 2/11 timeouts). No Gemini/Groq output comparison or live fallback accuracy baseline was run; the mocked fallback selection regression passed.
 
 ### Privacy and approval gates
 
 - The 90-day derived-data/raw-response retention stated earlier in this handover remains a proposal, not an approved retention policy. Do not persist raw responses until the owner/business retention decision, encryption, least-privilege access, audit trail and deletion capability are approved and verified.
 - PR #126 documents approval of Gemini Free Tier data-use terms for the experiment; actual account tier, model access and quota still need verification in Google AI Studio before assuming zero-cost or making live calls.
-- No paid model call, provider smoke test or production customer-data transmission was made in this checkpoint.
+- This was a historical checkpoint before the user-approved 11-image Haiku pilot. Subsequent live calls are recorded above: the 11-image pilot plus two S10/S11 diagnostic reruns. Cumulative reserved exposure for the two additional reruns was US$0.64 of the approved US$1.00, but actual charge is unknown because timed-out calls returned no usage. No production endpoint/configuration was changed.
 
 ### Phase 1 exit decision
 
 **Phase 1 remains in progress and has not met its exit criteria. Phase 2 image-processing implementation and accuracy tuning must not start yet.**
 
 The remaining evidence gates are:
-1. Make the S01–S11 source images available again in a private, access-controlled location and add enough representative, lawfully shareable bills to reach 50–100 total samples.
-2. Redact provider copies; complete two independent human labels plus adjudication; freeze the stratified 80/20 development/holdout split before tuning. Keep the holdout labels hidden until Phase 5.
-3. Approve the raw-response/derived-data retention and deletion policy, then implement and review an encrypted, tenant/access-scoped replay store. Until then raw response storage stays disabled.
-4. Complete image dimension metadata and join each extraction's provider attempts, effective model/config, usage, result and validation state to an opaque source-document/trace ID without putting content in ordinary logs.
-5. Execute the focused unit tests locally (and record exact commands/results); do not run CI unless separately requested.
-6. Replace or revise the legacy 11-sample benchmark workflow only after the dataset and provider-account gates are satisfied. Capture a reproducible Haiku-primary baseline separately from any fallback-selected results.
+1. The 11 original images are now available, mapped and included in the operational pilot. Do not request 50–100 invoices as a prerequisite; this is the owner-approved 11-image cohort. It has no untouched holdout and supports no statistically representative accuracy claim.
+2. Obtain independent owner/second-reviewer adjudication of the 203-entry first-pass draft. Resolve S03 date/total, S10 printed total/row boundaries, S11 row boundaries and all unclear product descriptions/model/identifiers. Keep uncertain/unreadable/not-present states explicit.
+3. Decide whether the programme truly requires raw-response replay for this pilot. If required, obtain approval for the restricted store, data sharing, retention and deletion policy, then implement and review encryption/access/audit controls. Until then raw responses remain unretained; do not use ordinary logs or CI artifacts as a shortcut.
+4. Complete a privacy/telemetry review of the phase timing logs and the public encrypted-bundle/key separation. Source dimension metadata is now captured for raster inputs. Do not change image preparation, prompt/schema, model or effort yet.
+5. Haiku-only operational baseline is recorded. No live Gemini/Groq fallback baseline was run; the mocked fallback selection test passed. Decide whether a separate provider fallback run is necessary and authorise it explicitly before any further provider calls.
+6. Make an explicit Phase 1 exit decision with the above limitations. Phase 2 remains gated until this review is complete.
 
 Do not claim accuracy, reliability closure or Phase 1 completion until those gates have evidence.
 
