@@ -144,7 +144,7 @@ The new instrumentation was executed in the two diagnostic workflows listed abov
 
 ### Source-label review checkpoint — 2026-11-29
 
-The original eleven photos are available in the current conversation workspace and have been visually re-opened for a first-pass review. This is not a second human review and does not create gold labels. The encrypted benchmark manifest uses opaque S01-S11 filenames; the original camera filenames are not embedded in the manifest mapping exposed to this execution. Because the source-to-sample mapping has not been independently reconciled end-to-end, do not copy visual readings from camera filenames into the gold-label CSV as verified values.
+The original eleven photos were re-opened at full resolution. Their camera filename to S01-S11 mapping is now reconciled against the exact byte lengths and dimensions in the verified encrypted-bundle receipt and is recorded in `handwritten-sales-bill-source-mapping-and-review-notes-2026-11-29.md`. A 203-entry first-pass draft is in `handwritten-sales-bill-first-pass-label-review-2026-11-29.csv`. This is a single AI-assisted visual pass, not an independent human review: 80 entries remain pending, 81 uncertain and 42 not-present; none is marked verified. Use it as a review draft only.
 
 Visual review confirms the important adjudication points already flagged in the register: the Monika cohort is predominantly single-row; the sample corresponding to invoice 455 visibly has two physical product rows; S10 / invoice 468 has a printed TOTAL of ₹10,020 and a separate handwritten ₹10,000 annotation near the signature; and the S11 Anil bill shows a ₹5,000 total with a dense multi-row table. S03's date/total and the exact S10/S11 row boundaries still require careful owner review.
 
@@ -519,7 +519,7 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 - The encrypted bundle is added to this Phase 1 PR branch as experiments/handwritten-bill-benchmark/private-dataset-v1.enc by reusing the existing ciphertext Git blob; it is not re-encrypted.
 - Local dataset tests: 4 passed, 0 failed. The actual encrypted 11-image bundle was decrypted and verified locally; all 11 are WebP. No image content or key is emitted by test output.
 - The dataset integrity workflow was manually run after PR #131 merged: Actions run #46229214507 completed successfully. It performs no provider calls. The separate Haiku 11-image run is Actions run #46231168653 and is documented above.
-- The 11-image pilot remains development-only, labels remain provisional, and there is no accuracy baseline or valid holdout. Phase 1 remains in progress; Phase 2 remains gated.
+- The 11-image pilot is an operational Haiku baseline, not an accuracy-scored benchmark. The first-pass labels remain pending/uncertain, and the 11-sample cohort has no untouched holdout or statistical accuracy claim. Phase 1 remains in progress; Phase 2 remains gated.
 
 ## Historical CI follow-up — 2026-11-29 (superseded by the latest Phase 1 execution at the top of this file)
 
