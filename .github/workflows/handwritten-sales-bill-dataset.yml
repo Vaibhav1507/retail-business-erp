@@ -1,0 +1,83 @@
+name: Handwritten sales-bill dataset integrity
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/handwritten-sales-bill-dataset.yml"
+      - "experiments/handwritten-bill-benchmark/**"
+      - "docs/quality/handwritten-sales-invoice-accuracy-handover.md"
+  workflow_dispatch:
+    inputs:
+      verify_encrypted_dataset:
+        description: Decrypt and verify the encrypted 11-image dataset (no model/API calls)
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: handwritten-sales-bill-dataset-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dataset-code-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: experiments/handwritten-bill-benchmark/requirements-dataset.txt
+      - name: Install pinned dataset dependencies
+        run: python -m pip install -r experiments/handwritten-bill-benchmark/requirements-dataset.txt
+      - name: Run dataset encryption and integrity tests
+        working-directory: experiments/handwritten-bill-benchmark
+        run: python -m unittest -v test_dataset_crypto.py
+      - name: Ensure no plaintext benchmark images are tracked
+        run: |
+          if git ls-files | grep -E '^experiments/handwritten-bill-benchmark/(S[0-9]{2}\.(jpg|jpeg|png|webp)|images/.*\.(jpg|jpeg|png|webp))$'; then
+            echo "Plaintext benchmark images must never be committed."
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("experiments/handwritten-bill-benchmark/private-dataset-v1.enc")
+          data = p.read_bytes()
+          if not data.startswith(b"RBOSBILLENC1"):
+              raise SystemExit("Dataset bundle is not encrypted with the expected envelope.")
+          print(f"Encrypted dataset envelope present: {len(data)} bytes")
+          PY
+
+  decrypt-and-verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_encrypted_dataset == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: experiments/handwritten-bill-benchmark/requirements-dataset.txt
+      - name: Install pinned dataset dependencies
+        run: python -m pip install -r experiments/handwritten-bill-benchmark/requirements-dataset.txt
+      - name: Decrypt and verify in ephemeral runner storage
+        env:
+          HANDWRITTEN_BILLS_AES256_KEY: ${{ secrets.HANDWRITTEN_BILLS_AES256_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$HANDWRITTEN_BILLS_AES256_KEY" || { echo "Missing repository Actions secret HANDWRITTEN_BILLS_AES256_KEY"; exit 1; }
+          cleanup() { rm -rf /tmp/rbos-handwritten-bills; }
+          trap cleanup EXIT
+          python experiments/handwritten-bill-benchmark/dataset_crypto.py \
+            --encrypted experiments/handwritten-bill-benchmark/private-dataset-v1.enc \
+            --output /tmp/rbos-handwritten-bills
+          test "$(find /tmp/rbos-handwritten-bills -maxdepth 1 -type f -name 'S*.jpg' | wc -l)" -eq 11
+      - name: Confirm cleanup
+        if: always()
+        run: rm -rf /tmp/rbos-handwritten-bills
