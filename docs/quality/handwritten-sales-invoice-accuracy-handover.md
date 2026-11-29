@@ -46,6 +46,23 @@ All nine successful outputs were marked `NeedsAttention`, which is the editable 
 
 Full privacy-safe sample metrics are in [Haiku pilot results 2026-11-29](./handwritten-sales-bill-haiku-pilot-results-2026-11-29.md).
 
+### Timeout-diagnostic instrumentation follow-up — 2026-11-29
+
+The pilot branch now adds privacy-safe timing around the direct Anthropic HTTP exchange:
+
+- Time from SendAsync start until response headers are received, including HTTP status and request ID when present.
+- Time spent reading the response body and total request elapsed time.
+- A distinct warning if cancellation occurs before response headers versus during response-body reading.
+- A distinct pre-header network-failure warning with exception type, available HTTP status and elapsed time; it does not log the exception message.
+- Body-read network failures record exception type, HTTP status/request ID when available and phase timings.
+- No request body, prompt, extracted value, raw response, provider error body, key or invoice content is logged.
+
+Focused unit tests were added for cancellation before headers, pre-header network failure without exception-message leakage, and timing metadata on successful responses. The tests are **not yet executed**. This environment has no .NET SDK and cannot reach GitHub to check out the repository; no CI workflow was triggered, in line with the RBOS instruction that the owner checks CI unless explicitly asked to run it.
+
+The new instrumentation can establish whether a future S10/S11 diagnostic attempt spends its bounded time before headers or during response-body reading. It cannot independently split DNS, TCP/TLS setup, request upload and Anthropic server processing within HttpClient.SendAsync. The original S10/S11 timeouts therefore remain unexplained until the instrumented path is executed. No additional paid provider request was made.
+
+**Code changes on this branch:** `src/Rbos.Api/Application/AnthropicHaikuClient.cs`, `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`.
+**Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
 ### Phase 1 issues and exit status
 
 1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. Two request attempts per affected sample were dispatched by the client, but client-side cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
