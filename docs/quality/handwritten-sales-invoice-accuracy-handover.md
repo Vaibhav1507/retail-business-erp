@@ -357,7 +357,7 @@ Existing focused tests inspected:
 **Execution status (latest evidence at the top of this handover is authoritative):**
 - GitHub Actions #46233527562 and #46233622788 ran `AnthropicHaikuClientTests`: **9 passed, 0 failed**. These tests are mocked and make no provider calls.
 - S10/S11 instrumented diagnostic run #46233256629 compiled and executed the selected live integration test; the test harness passed, but both sample extractions timed out before response headers. This is an operational failure finding, not an extraction pass.
-- No general `rbos-ci` suite was triggered. The exact-head focused client tests passed; the separate `SalesInvoiceCaptureContractTests` transient-first-attempt/second-timeout fallback regression test has not yet been executed.
+- No general `rbos-ci` suite was triggered. The exact-head focused client tests passed 9/9, and the separate `SalesInvoiceCaptureContractTests` transient-first-attempt/second-timeout fallback regression passed 1/1; the combined focused run passed 10/10 in Actions run #46234508422.
 - No merge, deployment, production config/secret/IAM change, provider activation change or database migration was performed.
 
 Focused test commands:
@@ -374,16 +374,16 @@ dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release -
 | Read workflow/design/decision/handover docs | Done | Section 3 |
 | Trace full extraction flow | Done | Section 4 |
 | Basic deterministic validation | Existing implementation verified | Section 6; no accounting changes |
-| Haiku request size, stop reason, schema/config and retry telemetry | Implemented and covered by focused client tests | PR #131 plus diagnostic branch; 9 client tests passed |
-| Per-attempt/fallback/validation logs | Implemented; response-header/body phase timings added | S10/S11 run confirms cancellation before headers; client tests 9/9 passed |
+| Haiku request size, stop reason, schema/config and retry telemetry | Implemented and covered by focused client tests | PR #131 plus diagnostic branch; 9 client tests passed; combined exact-head suite 10/10 |
+| Per-attempt/fallback/validation logs | Implemented; response-header/body phase timings added | S10/S11 run confirms cancellation before headers; combined client/fallback suite 10/10 passed |
 | Secure raw response storage for replay | Not implemented | Still requires approved restricted store and retention/deletion policy; raw responses not retained |
 | Source image dimensions | Implemented for PNG/JPEG/WebP header inspection | Pilot emitted source dimensions; no image transformation performed |
 | Existing 11-image pilot cohort | Executed | S01–S11 integrity verified and Haiku-only extraction run completed; larger 50–100 cohort is future aspiration, not a closure gate |
 | Human-verified labels and holdout | Pending | Independently adjudicate S01–S11; 11-image pilot has no statistically meaningful or untouched 20% holdout |
 | Haiku/fallback baseline metrics | Haiku operational baseline measured; accuracy pending | 9/11 Haiku responses, 2/11 timeouts; Gemini/Groq baseline not run; exact-match accuracy awaits gold labels |
-| Second-attempt timeout regression | Test added, not yet run | Run focused SalesInvoiceCaptureContractTests |
+| Second-attempt timeout regression | Passed | `HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback`; run #46234365741 1/1 and combined run #46234508422 10/10 |
 | Large-image boundary | Code guard and test executed | AnthropicHaikuClientTests passed; historical HTTP 400 root cause remains unproven |
-| CI / merge / deployment | Not run / not authorized | CI explicitly not requested |
+| Full `rbos-ci` / merge / deployment | Not run / not authorized | Targeted no-cost/focused workflows only; no full CI, PR, merge or deployment |
 
 ## 11. Known limitations and decisions
 
@@ -411,7 +411,7 @@ Before Phase 2 implementation:
 7. Preserve page ordering and multi-page semantics. Do not crop across page boundaries or lose row continuation context. A missing/uncertain region must not be silently omitted.
 8. Evaluate orientation correction, deskew, conservative enhancement, resizing, JPEG/WebP encoding quality and crop overlap as controlled variables. Never blindly upscale blurry/low-resolution photos. Inspect actual derived images.
 9. Keep provider/model, prompt version, schema version, effort, validation and provider-selection policy fixed. Do not change prompt/schema, Haiku effort, provider order, fallback semantics, UI, accounting or posting rules in Phase 2.
-10. Compare full-page-only against full-page-plus-header/table/footer crops on identical development samples, with identical provider settings. Use the frozen 20% holdout only at the final programme acceptance stage; do not tune on it.
+10. Compare full-page-only against full-page-plus-header/table/footer crops on the same 11 development samples, with identical provider settings and adjudicated labels. The current 11-image cohort has **no untouched holdout** and is not statistically representative; report only pilot-cohort comparisons and do not claim holdout accuracy. A future holdout can only be created if a separate new cohort is supplied and approved.
 11. Report per-sample exact critical-field accuracy, row precision/recall/completeness, silent errors, fallback frequency, input/output dimensions and bytes, per-attempt/total latency, tokens and cost. Include negative cases where crops reduce context or split rows.
 12. Add focused unit/contract tests for crop geometry, orientation, boundaries, multi-page handling, row-order preservation, missing regions, source immutability and provider request assembly. Run local focused tests; do not run CI unless explicitly asked.
 13. Update this handover with exact branch/commit, files changed, test results, benchmark sample IDs, comparison results, risks and the chosen image-preparation settings. Do not merge or deploy without separate authorization.
