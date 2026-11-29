@@ -468,3 +468,16 @@ The extraction contracts remain distinct:
 No generic prompt or schema is introduced. Direct Gemini integrations remain direct; Product Catalogue remains on its existing gateway path. Hydrogen and Gemini 3.8 Flash use LOW thinking; Gemini 3.5 Flash Lite uses MINIMAL. The pinned Gemini 3.x/4 requests omit sampling overrides because custom temperature/top-p/top-k values are ignored. The shared setting does not establish an accuracy improvement; gold-label evaluation remains separate. See follow-up PR #127.
 
 The updated implementation is on the Gemini standardisation branch rebased from current main. Full CI and a synthetic/redacted live Hydrogen smoke remain required before merge/deployment. No production configuration or secrets have been changed.
+
+
+## 2026-11-29 — Generate Invoice shared header and density alignment
+
+The user compared the Android New Sale screen with Home and Stock and identified a missing app header plus oversized/inconsistent content. The source confirmed that `.invoice-focus .topbar { display: none; }` hides the shared authenticated header, while the New Sale custom CSS uses oversized mobile controls (66px fields, 17px input text, 23px section headings, 22px card padding and 15px labels).
+
+A focused visual-only correction is being prepared on `ux/generate-invoice-app-shell-density`:
+- Restore the existing authenticated green app header (shop identity/profile).
+- Retain the New Sale title row, Back action and Draft indicator below it.
+- Normalize field, label, heading, card, spacing and sticky footer sizing to the existing Home/Stock scale.
+- Preserve the synchronous `#/sell/bill` workflow and all customer, import/review, Chat, GST, stock, payment, offline and posting behaviour.
+
+The authoritative scope and acceptance criteria are in [Generate Invoice shared header and density alignment](./generate-invoice-header-density-alignment.md). This is a CSS-only change; no backend, API, extraction or accounting rules are in scope. Playwright responsive screenshots and Axe review are pending. Do not claim visual acceptance, merge or deployment until separately verified/authorised.
