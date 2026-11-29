@@ -32,6 +32,9 @@ public static class SalesInvoiceImagePreparation
 {
     public const int MaxDecodedDimension = 10000;
     public const int MinRegionDimension = 32;
+    public const int MaxPreparedImageBytes = 7_500_000;
+    public const long MaxPreparedPayloadBytes = 24 * 1024 * 1024;
+    public const int MaxPreparedPages = 24;
 
     public static SalesInvoiceImagePreparationResult Prepare(
         string mime,
@@ -49,6 +52,9 @@ public static class SalesInvoiceImagePreparation
                 var pageTexts = PdfPageReader.Read(source);
                 if (pageTexts is null || pageTexts.Count == 0)
                     return Fallback(timer, "pdf_page_discovery_failed");
+
+                if (pageTexts.Count > MaxPreparedPages)
+                    return Fallback(timer, "pdf_page_count_exceeds_preparation_limit");
 
                 foreach (var page in pageTexts)
                 {
@@ -100,6 +106,11 @@ public static class SalesInvoiceImagePreparation
             }
 
             var totalBytes = output.Sum(item => (long)item.Bytes.Length);
+            if (output.Any(item => item.Bytes.Length > MaxPreparedImageBytes))
+                return Fallback(timer, "prepared_image_exceeds_provider_limit");
+            if (totalBytes > MaxPreparedPayloadBytes)
+                return Fallback(timer, "prepared_payload_exceeds_safe_limit");
+
             timer.Stop();
             return new SalesInvoiceImagePreparationResult(
                 output, pages.Count, timer.ElapsedMilliseconds, totalBytes, false, "prepared");
