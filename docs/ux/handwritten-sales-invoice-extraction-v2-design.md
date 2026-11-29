@@ -3,9 +3,9 @@
 > **Current source of truth:** Section 20 and the [parallel vision implementation handover](../quality/handwritten-sales-invoice-parallel-vision-handover.md) supersede conflicting provider/OCR decisions in Sections 1–19. Earlier sections remain historical design rationale and implementation notes; do not use them to reactivate OCR or the sequential provider chain.
 
 
-**Status:** Current locked architecture; implementation in draft PR #125; no production rollout/configuration change  
-**Date:** 2026-11-28  
-**Repository main baseline:** `7e919305097437911d6e3fc8c3644aaa5272087d` at implementation start  
+**Status:** Current locked architecture; parallel vision PR #125 merged; shared Gemini model standardisation in draft PR #126; no production rollout/configuration change  
+**Date:** 2026-11-29  
+**Repository main baseline:** `2d4a6a49a97571df369b26b5a5bb6ec32f6ad68c` after PR #125 merged  
 **Production baseline:** Cloud Run revision `rbos-pilot-00165-qnv` and commit `2b981069...` are reported by the Lovable investigation; they have not been independently verified against live GCP in this work.  
 **Scope:** One already-issued handwritten customer sales bill imported inside Generate Invoice (`#/sell/bill`)  
 **API:** `POST /api/sales/invoice-image-extract` (preserve synchronous response semantics)  
