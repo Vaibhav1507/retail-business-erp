@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -26,6 +27,69 @@ public sealed class SalesInvoiceCaptureService(
     public const string GeminiFreeTierModel = VisionProviderFallback.DefaultGeminiModel;
     public const string GroqFreeTierVisionModel = "qwen/qwen3.8-27b";
     static readonly string[] Allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+    /// <summary>Reads raster dimensions from common image headers without decoding or modifying source bytes.</summary>
+    public static (int Width, int Height)? TryGetImageDimensions(string mime, ReadOnlySpan<byte> bytes)
+    {
+        if (mime == "image/png" && bytes.Length >= 24 &&
+            bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+            bytes.Slice(12, 4).SequenceEqual("IHDR"u8))
+        {
+            var width = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(16, 4));
+            var height = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(20, 4));
+            return width > 0 && height > 0 ? (width, height) : null;
+        }
+
+        if (mime == "image/webp" && bytes.Length >= 30 &&
+            bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8))
+        {
+            if (bytes.Slice(12, 4).SequenceEqual("VP8X"u8))
+            {
+                var width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16);
+                var height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16);
+                return (width, height);
+            }
+            if (bytes.Slice(12, 4).SequenceEqual("VP8 "u8) && bytes.Length >= 30 &&
+                bytes[23] == 0x9d && bytes[24] == 0x01 && bytes[25] == 0x2a)
+            {
+                var width = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(26, 2)) & 0x3fff;
+                var height = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(28, 2)) & 0x3fff;
+                return width > 0 && height > 0 ? (width, height) : null;
+            }
+            if (bytes.Slice(12, 4).SequenceEqual("VP8L"u8) && bytes.Length >= 25 && bytes[20] == 0x2f)
+            {
+                var width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8);
+                var height = 1 + ((bytes[22] & 0xc0) >> 6) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10);
+                return (width, height);
+            }
+        }
+
+        if (mime != "image/jpeg" || bytes.Length < 4 || bytes[0] != 0xff || bytes[1] != 0xd8)
+            return null;
+
+        var offset = 2;
+        while (offset + 4 <= bytes.Length)
+        {
+            while (offset < bytes.Length && bytes[offset] != 0xff) offset++;
+            while (offset < bytes.Length && bytes[offset] == 0xff) offset++;
+            if (offset >= bytes.Length) break;
+            var marker = bytes[offset++];
+            if (marker is 0xd8 or 0xd9 or 0x01 or >= 0xd0 and <= 0xd7) continue;
+            if (offset + 2 > bytes.Length) break;
+            var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset, 2));
+            if (segmentLength < 2 || offset + segmentLength > bytes.Length) break;
+            var isStartOfFrame = marker is 0xc0 or 0xc1 or 0xc2 or 0xc3 or
+                0xc5 or 0xc6 or 0xc7 or 0xc9 or 0xca or 0xcb or 0xcd or 0xce or 0xcf;
+            if (isStartOfFrame && segmentLength >= 7)
+            {
+                var height = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset + 3, 2));
+                var width = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset + 5, 2));
+                return width > 0 && height > 0 ? (width, height) : null;
+            }
+            offset += segmentLength;
+        }
+        return null;
+    }
 
     public static bool IsSupportedMime(string? mime) => mime is not null && Allowed.Contains(mime, StringComparer.OrdinalIgnoreCase);
 
@@ -95,6 +159,11 @@ public sealed class SalesInvoiceCaptureService(
                 "not_specified_model_default",
                 cfg.GetValue("Gemini:SalesInvoiceShadowEnabled", false),
                 cfg.GetValue("Groq:SalesInvoiceShadowEnabled", false));
+
+            var imageDimensions = TryGetImageDimensions(mime, bytes);
+            log.LogInformation(
+                "Sales invoice source metadata. Input bytes {InputBytes}, media type {MediaType}, image width {ImageWidth}, image height {ImageHeight}, trace {TraceId}",
+                bytes.Length, mime, imageDimensions?.Width, imageDimensions?.Height, Activity.Current?.TraceId.ToString());
 
             using var requestBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             requestBudget.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(
