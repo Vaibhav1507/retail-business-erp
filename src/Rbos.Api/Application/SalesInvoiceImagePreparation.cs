@@ -149,8 +149,23 @@ public static class SalesInvoiceImagePreparation
                     VerticalRegion(page.Width, page.Height, 0.00, 0.40)));
                 output.Add(Encode(page, pageNumber, "product_table",
                     VerticalRegion(page.Width, page.Height, 0.18, 0.90)));
-                output.Add(Encode(page, pageNumber, "footer_totals",
-                    VerticalRegion(page.Width, page.Height, 0.62, 1.00)));
+                var headerBounds = VerticalRegion(page.Width, page.Height, 0.00, 0.40);
+                var tableBounds = VerticalRegion(page.Width, page.Height, 0.18, 0.90);
+                var footerBounds = VerticalRegion(page.Width, page.Height, 0.62, 1.00);
+                output.Add(Encode(page, pageNumber, "header", headerBounds));
+                output.Add(Encode(page, pageNumber, "product_table", tableBounds));
+                output.Add(Encode(page, pageNumber, "footer_totals", footerBounds));
+
+                // Groq's configured vision model accepts at most three images per request.
+                // A two-image-per-page fallback view keeps the full page plus all three
+                // original-resolution regions in a single request without duplicate merges.
+                using var overview = new Image<Rgba32>(page.Width,
+                    headerBounds.Height + tableBounds.Height + footerBounds.Height);
+                CopyRegion(page, overview, headerBounds, 0);
+                CopyRegion(page, overview, tableBounds, headerBounds.Height);
+                CopyRegion(page, overview, footerBounds, headerBounds.Height + tableBounds.Height);
+                output.Add(Encode(overview, pageNumber, "region_overview",
+                    new Rectangle(0, 0, overview.Width, overview.Height)));
             }
 
             var totalBytes = output.Sum(item => (long)item.Bytes.Length);
@@ -179,6 +194,13 @@ public static class SalesInvoiceImagePreparation
         var y = Math.Clamp((int)Math.Floor(height * top), 0, height - 1);
         var end = Math.Clamp((int)Math.Ceiling(height * bottom), y + 1, height);
         return new Rectangle(0, y, width, end - y);
+    }
+
+    static void CopyRegion(Image<Rgba32> source, Image<Rgba32> target, Rectangle bounds, int targetTop)
+    {
+        for (var y = 0; y < bounds.Height; y++)
+            for (var x = 0; x < bounds.Width; x++)
+                target[x, targetTop + y] = source[x, bounds.Y + y];
     }
 
     static SalesInvoicePreparedImage Encode(
