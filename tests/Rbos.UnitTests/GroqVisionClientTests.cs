@@ -136,6 +136,37 @@ public sealed class GroqVisionClientTests
     }
 
     [Fact]
+    public async Task ExtractInvoiceAsync_PreparedSalesInvoiceCanPairTwoImagesPerPage()
+    {
+        var calls = 0;
+        var handler = new StubHandler(async request =>
+        {
+            calls++;
+            var body = await request.Content!.ReadAsStringAsync();
+            var imageCount = System.Text.RegularExpressions.Regex.Matches(body, "\\\"type\\\":\\\"image_url\\\"").Count;
+            Assert.Equal(2, imageCount);
+            var line = calls == 1 ? "Page one" : "Page two";
+            var json = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = System.Text.Json.JsonSerializer.Serialize(new { supplierName = "Acme", lines = new[] { new { description = line, quantity = 1, unitCost = 10, amount = 10 } } }) } } }
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        });
+        using var http = new HttpClient(handler);
+        var client = new GroqVisionClient(http, new ConfigurationBuilder().Build(), NullLogger<GroqVisionClient>.Instance);
+        var pages = Enumerable.Range(0, 4).Select(_ => ("image/png", new byte[] { 1, 2, 3 })).ToArray();
+
+        var result = await client.ExtractInvoiceAsync(
+            pages, "Extract invoice", "sales-invoice-test-key", "qwen/qwen3.8-27b",
+            CancellationToken.None, maxImagesPerRequest: 2);
+
+        Assert.Equal(2, calls);
+        Assert.Equal(2, result?["lines"]?.AsArray().Count);
+        Assert.Equal("Page one", result?["lines"]?[0]?["description"]?.GetValue<string>());
+        Assert.Equal("Page two", result?["lines"]?[1]?["description"]?.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ExtractImageAsync_WithoutApiKey_DoesNotCallProvider()
     {
         var handler = new StubHandler(_ => throw new InvalidOperationException("HTTP must not be called without a key."));
