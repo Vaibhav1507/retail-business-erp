@@ -80,8 +80,8 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         string model,
         CancellationToken ct)
     {
-        // Up to six source pages × four prepared views (full page + three regions).
-        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 24) return null;
+        // Up to six source pages × two paired inputs (full page + region overview).
+        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 12) return null;
         var images = new List<string>();
         foreach (var (mime, bytes) in pages)
         {
@@ -102,7 +102,7 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
                 if (mime is not ("image/jpeg" or "image/png" or "image/webp")) return null;
                 images.Add("data:" + mime + ";base64," + Convert.ToBase64String(bytes));
             }
-            if (images.Count > 24) return null;
+            if (images.Count > 12) return null;
         }
 
         var partials = new List<JsonNode?>();
