@@ -89,3 +89,34 @@ Focused unit tests cover cancellation before headers, network failure before hea
 `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`
 
 This instrumentation is not retrospective: the original S10/S11 attempts remain unclassified by transport phase because these log events did not exist during run #46231168653. A future S10/S11-only diagnostic run would still require explicit paid-call authorization. No additional provider request has been made.
+
+
+## S10/S11 timeout diagnostic reruns — 2026-11-29
+
+Two controlled reruns were performed after the 11-image baseline, using only S10 and S11, Haiku 5.5, the same prompt/schema and the original two-attempt/12-second timeout policy. Gemini and Groq remained disabled.
+
+- First rerun: [Actions #46233039329](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233039329). It exercised S10/S11 with four request attempts total and passed the harness/cleanup, but a reporting gap meant the in-memory phase-timing events were not emitted to the job log. Both samples again timed out. The per-run reserved exposure was US$0.32.
+- Instrumented rerun: [Actions #46233256629](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233256629). The runner was corrected to emit only the safe HTTP phase events (no request/response content), and the spend guard was changed not to buffer the response body. It again processed only S10 and S11, with four request attempts total, and passed the test harness and cleanup.
+
+**Transport-phase result:** all four attempts in the instrumented rerun ended in cancellation **before Anthropic response headers were received**:
+
+| Sample | Attempt | Elapsed to cancellation | Response headers | HTTP status / request ID | Response body |
+|---|---:|---:|---|---|---|
+| S10 | 1 | 11,901 ms | Not received | None | Not read |
+| S10 | 2 | 12,002 ms | Not received | None | Not read |
+| S11 | 1 | 11,998 ms | Not received | None | Not read |
+| S11 | 2 | 11,998 ms | Not received | None | Not read |
+
+This proves the client did not reach response headers within the 12-second attempt budget. It rules out response-body reading and JSON/schema parsing as the timeout stage for these requests. It does **not** distinguish DNS resolution, TCP connection, TLS handshake, request upload, intermediary/network delay or Anthropic server-side response wait because all of these remain inside the pre-header `HttpClient.SendAsync` interval. No HTTP status, provider request ID or token usage was returned. Do not attribute the failure to Anthropic server load or to image size without further evidence.
+
+### Diagnostic budget and handling
+
+- Instrumented rerun: 4 requests × US$0.08 conservative reservation = US$0.32; per-run cap US$0.68; zero requests blocked by the guard.
+- First rerun: 4 requests × US$0.08 reservation = US$0.32.
+- **Cumulative reserved exposure across both reruns: US$0.64**, below the user-approved additional US$1 ceiling. These are reservations, not confirmed charges. Because all attempts were cancelled before returning usage, actual provider charges for the eight requests cannot be determined from the API responses. Do not report the actual cost as zero.
+- Both runs decrypted the original encrypted S01–S11 bundle to ephemeral runner storage and passed the cleanup step. Only S10/S11 were sent to Haiku. There were no Gemini/Groq calls, raw-response artifacts or production calls.
+- Both xUnit workflow invocations passed as runner/harness tests: they proved the two samples were processed, the cap was not exceeded and cleanup completed. They did **not** pass extraction and do not establish accuracy.
+
+### Conclusion
+
+S10/S11 have a repeatable pre-response-header timeout under the current network/request path and 12-second attempt budget. Increasing timeouts or changing models is not yet justified. The next no-spend diagnostic should measure DNS resolution, TCP connect and TLS establishment on the GitHub runner (or another controlled runner) to narrow the pre-header interval. If those stages are fast, the remaining interval is request upload/intermediary/Anthropic response wait; obtain provider-side request tracing only if an Anthropic request ID becomes available. No additional paid model call is authorised by these results.
