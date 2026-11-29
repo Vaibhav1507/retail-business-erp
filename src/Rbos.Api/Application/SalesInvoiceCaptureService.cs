@@ -445,7 +445,8 @@ public sealed class SalesInvoiceCaptureService(
                     .ToArray()
                 : new[] { (Mime: mime, Bytes: original) };
             var result = await groq.ExtractInvoiceAsync(
-                groqImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
+                groqImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token,
+                maxImagesPerRequest: 2);
             if (!HasUsableLines(result))
                 return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
             return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "success", result, timer.ElapsedMilliseconds);
