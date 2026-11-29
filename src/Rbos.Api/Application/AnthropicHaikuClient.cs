@@ -253,7 +253,7 @@ public sealed class AnthropicHaikuClient(
             Model, stopReason, inputTokens, outputTokens, requestId, headersWaitMs, responseBodyReadMs, requestTimer.ElapsedMilliseconds);
 
         return new AnthropicSalesInvoiceResult(
-            extraction, Model, inputTokens, outputTokens, requestId, stopReason,
+            extraction, Model, inputTokens, outputTokens, requestId, stopReason!,
             originalDocument.Length, base64DocumentBytes, requestBodyBytes);
     }
 
