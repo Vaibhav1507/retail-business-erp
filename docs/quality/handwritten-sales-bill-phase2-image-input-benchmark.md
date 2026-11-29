@@ -1,6 +1,6 @@
 # Phase 2 — handwritten sales-bill image-input benchmark
 
-**Status:** runner and redaction workflow prepared; paid execution is gated on independent label adjudication and explicit workflow authorization.
+**Status:** explicit performance-only pilot mode added and authorized for execution under the USD 3.00 reserved-exposure cap. Accuracy scoring remains gated on independent two-reviewer label adjudication.
 
 ## 1. Question and scope
 
@@ -43,15 +43,16 @@ All prepared variants retain the full page. The primary crop comparison is each 
 - No decrypted images, redacted images or raw model outputs are uploaded as artifacts or committed. The workflow publishes metrics only and deletes all temporary files.
 - Customer name, customer phone, GSTIN and annotation labels are excluded from scoring.
 
-## 5. Gold-label gate
+## 5. Accuracy-label gate and performance-only mode
 
-The first-pass review file currently contains 203 entries: 80 pending, 81 uncertain and 42 not-present; there are zero independently verified entries.
+The current first-pass labels do not meet the two-reviewer gate. AI-assisted transcriptions for S08/S09 and the AI draft entries for S10/S11 are not gold labels.
 
-The runner refuses to make any provider call unless:
-- every sample S01–S11 has at least one verified non-PII label;
-- each verified field has reviewer, second reviewer, second-review status `verified`, and a UTC verification timestamp.
+The runner now has two explicit modes:
 
-Pending, uncertain, unreadable and not-present values are not treated as correct labels. The workbook and redacted source-review PDF generated in the current ChatGPT workspace are intended to support the two-reviewer adjudication. After adjudication, update the CSV in this branch before dispatching the workflow.
+- **`accuracy`** (default): loads the adjudicated CSV and refuses provider calls unless every sample S01–S11 has at least one verified non-PII label and every verified field has reviewer, second reviewer, second-review status `verified`, and a UTC verification timestamp. Pending, uncertain, unreadable and not-present values are not treated as correct labels.
+- **`performance-only`**: does not load a label file, bypass the accuracy-label gate without changing it, and does not produce accuracy, exact-match, description CER, row-count accuracy, unsupported-value or critical-error conclusions. It measures only operational behaviour: success/failure, retries, latency, preparation time, image count, payload/request bytes, token usage and estimated cost.
+
+The currently authorized run uses `performance-only`. It must not be described as an accuracy benchmark or evidence that any image variant is more correct. A future accuracy run still requires the unchanged two-reviewer gate.
 
 ## 6. Metrics
 
@@ -71,13 +72,13 @@ Anthropic's published Haiku 5.5 API list price is USD 0.10 per million input tok
 
 The runner reserves USD 0.02 per attempt. With 66 sample/variant pairs and at most 2 attempts each, maximum reserved request exposure is USD 2.64. The workflow hard-caps the configured reservation budget at USD 3.00. Returned token usage is used to estimate cost; a timed-out request may have usage that the API did not return, so this is not a billing statement.
 
-The workflow is manual, defaults paid authorization to false, and only runs from `feature/phase2-sales-invoice-image-preparation`. No paid request is made until the owner explicitly checks the authorization input.
+The workflow is manual, defaults paid authorization to false, and only runs from `feature/phase2-sales-invoice-image-preparation`. The owner has explicitly authorized the performance-only pilot. The configured maximum reserved exposure is USD 3.00; the runner's reservation policy permits at most 132 attempts at USD 0.02 each (USD 2.64 maximum reserved exposure). No accuracy labels are loaded in this mode.
 
 ## 8. Interpretation and exit criteria
 
 - Report paired per-sample differences, not only cohort averages.
-- A crop condition is useful only if it improves verified field/row outcomes without increasing unsupported values or critical silent errors beyond the agreed tolerance.
+- In performance-only mode, compare operational metrics only; no crop condition can be called more accurate or more useful on extraction correctness grounds.
 - Include latency and request-payload overhead; do not accept an accuracy lift that creates unacceptable latency or payload growth.
-- Keep all uncertain labels out of exact-match denominators.
+- For accuracy mode, keep all uncertain labels out of exact-match denominators.
 - If labels remain too sparse to score descriptions, report that limitation rather than substituting model agreement or catalogue plausibility.
 - The 11-image cohort is a development pilot. A broader independent holdout is required before claiming general accuracy improvement.
