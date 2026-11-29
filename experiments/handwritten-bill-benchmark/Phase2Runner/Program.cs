@@ -190,7 +190,7 @@ internal static class Program
         await File.WriteAllTextAsync(Path.Combine(outputDir, "summary.md"),
             BuildSummary(mode, runLabel, client.Model, rows, budget, stoppedForBudget), Encoding.UTF8);
         Console.WriteLine($"Completed {rows.Count}/66 sample-variant rows. Metrics only; no extracted values persisted.");
-        Console.WriteLine($"Reserved request exposure: {budget.ReservedUsd:0.0000} USD; returned-usage estimate: {budget.ReportedUsd:0.000000} USD.");
+        Console.WriteLine($"Reserved request exposure: {budget.Reserved:0.0000} USD; returned-usage estimate: {budget.Reported:0.000000} USD.");
     }
 
     static int StableOrder(string sample, SalesInvoiceImageVariant variant)
