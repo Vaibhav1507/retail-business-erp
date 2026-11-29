@@ -23,7 +23,7 @@
 ## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
 
 **Working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Implementation status:** image-preparation implementation complete on the feature branch; final hardening and CI revalidation in progress; controlled provider benchmark pending  
+**Implementation status:** Phase 2 engineering implementation complete on the feature branch; final code CI passed; controlled provider benchmark pending  
 **Merge/deployment status:** not merged; not deployed
 
 ### Scope delivered in source
@@ -75,11 +75,13 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 
 ### Validation status
 
-- Source-level integration and handover updates are staged on the feature branch.
-- Full CI run [#46258443241](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46258443241), on the complete Phase 2 code (commit `a7f9253b40433201987d7f06b32d65fbde638ddb`), passed all jobs: Release solution build, **228 backend unit tests**, deployment-container build (no push), PostgreSQL migrations, **191 PostgreSQL integration tests**, frontend TypeScript, frontend tests, lint, production build and dependency audit.
-- The separate handwritten dataset-code tests passed; the encrypted-image decrypt/verification step was skipped. No raw image data was exposed by CI.
-- Build completed with warnings only: three obsolete SkiaSharp `DrawBitmap` overload warnings introduced in the new image-preparation component, plus existing nullable/platform compatibility warnings. No build or test failures.
-- Provider benchmark has not been run; no paid model calls were made.
+- Final code CI run [#46259263486](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46259263486), on commit `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f`, completed successfully across frontend, backend and PostgreSQL integration jobs.
+- Backend: Release solution build passed; **229 backend unit tests passed**; deployment-container build passed without pushing an image.
+- PostgreSQL: solution build and migrations passed; **191 integration tests passed**.
+- Frontend: TypeScript, tests, lint, production build and dependency audit all passed.
+- Dataset workflow [#46259263506](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46259263506) passed dataset-code tests. Its decrypt-and-verify job was skipped because this was a pull-request event; no claim of a fresh encrypted-image verification is made by this run.
+- The three deprecated `DrawBitmap` warnings in `SalesInvoiceImagePreparation` are resolved using explicit nearest-neighbour sampling. The remaining SkiaSharp deprecation warning is in the pre-existing `ItemTagCaptureService`; the build and tests have no failures.
+- No provider benchmark or paid model calls have been run. Independent label adjudication is still pending; no extraction-accuracy improvement is claimed.
 - Merge, deployment and production validation have not occurred.
 
 ### Engineering closure checkpoint — 2026-11-29
@@ -87,7 +89,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 - The Phase 2 implementation scope is complete: full-page context plus overlapping header/table/footer derivatives, safe original-input fallback, bounded incremental PDF handling, provider-specific image assembly, deterministic input-variant selectors and focused unit/contract coverage.
 - A final code-review hardening pass adds an explicit pixel-area limit for the stacked Groq overview and replaces the new component's deprecated bitmap draw overloads with explicit nearest-neighbour sampling. A regression test covers the overview pixel-budget fallback.
 - **Evidence boundary:** the 203-entry draft label set still has zero independently verified entries. No provider benchmark or paid model call has been run. Therefore measured extraction-accuracy benefit, row-completeness benefit and non-regression in silent errors remain unknown.
-- **Closure decision:** treat Phase 2 engineering implementation as complete once the final code CI is green. Do not call the overall accuracy-improvement phase benchmark-validated or fully closed until independent source-label adjudication and controlled same-sample comparisons are completed. Keep PR #133 in draft until that evidence gate is met or the owner explicitly accepts deferring it. No merge, deployment or production validation is implied.
+- **Closure decision:** Phase 2 engineering implementation is complete and its final code CI is green. The evidence-dependent accuracy validation is not complete: do not call the overall accuracy-improvement programme benchmark-validated or fully closed until independent source-label adjudication and controlled same-sample comparisons are completed. PR #133 remains draft pending that gate or an explicit owner decision to defer it. No merge, deployment or production validation is implied.
 
 ### Phase 3 handover instructions
 
@@ -105,7 +107,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `1dde72719ea82490ae3eb256490c48c80bb5a418` (PR #132 Phase 1 close-out merged)  
 **Latest working branch:** `feature/phase2-sales-invoice-image-preparation`  
-**Latest working branch head before this handover update:** `10b3ab3466a700634d99f9166a22a6525ee6cf64`  
+**Latest working branch head before this handover update:** `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
