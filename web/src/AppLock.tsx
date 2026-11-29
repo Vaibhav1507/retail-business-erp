@@ -180,12 +180,13 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
     }
   }
 
-  const field = (name: PinField, label: string) => (
-    <label className={`app-lock-pin-field ${activeField === name ? 'is-active' : ''}`}>
+  const field = (name: PinField, label: string, visuallyHidden = false) => (
+    <label className={`app-lock-pin-field ${activeField === name ? 'is-active' : ''} ${visuallyHidden ? 'app-lock-pin-field-visually-hidden' : ''}`}>
       <span>{label}</span>
       <input
         type="password"
-        inputMode="numeric"
+        inputMode={visuallyHidden ? 'none' : 'numeric'}
+        autoFocus={visuallyHidden}
         pattern="[0-9]*"
         maxLength={4}
         autoComplete="off"
@@ -224,7 +225,7 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
               {field('newPin', 'New four-digit PIN')}
               {field('confirm', 'Confirm new PIN')}
             </>
-          ) : verifier ? field('pin', 'PIN') : (
+          ) : verifier ? field('pin', 'PIN', true) : (
             <>
               {field('pin', 'Create four-digit PIN')}
               {field('confirm', 'Confirm PIN')}
@@ -239,10 +240,11 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
               type="button"
               className={key === 'Clear' || key === 'Backspace' ? 'app-lock-keypad-action' : ''}
               aria-label={key === 'Backspace' ? 'Backspace' : key === 'Clear' ? 'Clear PIN field' : `Digit ${key}`}
+              onPointerDown={event => event.preventDefault()}
               onClick={() => key === 'Clear' ? clearActiveField() : key === 'Backspace' ? backspaceActiveField() : appendDigit(key)}
               disabled={busy}
             >
-              {key === 'Backspace' ? 'Back' : key}
+              {key === 'Backspace' ? '⌫' : key}
             </button>
           ))}
         </div>
