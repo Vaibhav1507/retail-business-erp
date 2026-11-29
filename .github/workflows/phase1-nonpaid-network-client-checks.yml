@@ -82,6 +82,44 @@ jobs:
                       raw.close()
               else:
                   raise RuntimeError(last_error or "No address could be connected")
+
+              # Probe the Messages route with a deliberately invalid key and synthetic
+              # padding. Authentication must fail before any model inference/billing.
+              body = json.dumps({
+                  "model": "claude-haiku-5-5",
+                  "max_tokens": 1,
+                  "messages": [{"role": "user", "content": "RBOS network diagnostic " + ("x" * 120_000)}]
+              }).encode("utf-8")
+              connection = socket.create_connection((host, 443), timeout=8)
+              post_context = ssl.create_default_context()
+              post_started = time.perf_counter()
+              post_secure = post_context.wrap_socket(connection, server_hostname=host)
+              tls_post_ms = round((time.perf_counter() - post_started) * 1000, 2)
+              post_secure.settimeout(8)
+              headers = (
+                  f"POST /v1/messages HTTP/1.1\\r\\n"
+                  f"Host: {host}\\r\\n"
+                  "Content-Type: application/json\\r\\n"
+                  f"Content-Length: {len(body)}\\r\\n"
+                  "anthropic-version: 2023-06-01\\r\\n"
+                  "x-api-key: rbos-phase1-invalid-diagnostic-key\\r\\n"
+                  "Connection: close\\r\\n\\r\\n"
+              ).encode("ascii")
+              post_timer = time.perf_counter()
+              post_secure.sendall(headers + body)
+              post_status = post_secure.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+              post_ms = round((time.perf_counter() - post_timer) * 1000, 2)
+              print(json.dumps({
+                  "event": "ANTHROPIC_MESSAGES_INVALID_KEY_ROUTE_CHECK",
+                  "host": host,
+                  "payloadBytes": len(body),
+                  "tlsHandshakeMs": tls_post_ms,
+                  "firstResponseMs": post_ms,
+                  "statusLine": post_status,
+                  "realApiKeyUsed": False,
+                  "modelInferenceExpected": False
+              }))
+              post_secure.close()
           except Exception as exc:
               print(json.dumps({
                   "event": "ANTHROPIC_HOST_NETWORK_CHECK",
