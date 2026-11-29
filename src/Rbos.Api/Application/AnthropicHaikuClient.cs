@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -128,11 +129,48 @@ public sealed class AnthropicHaikuClient(
             "Anthropic sales-invoice request prepared. Model {Model}, media type {MediaType}, input bytes {InputBytes}, base64 document bytes {Base64DocumentBytes}, JSON request bytes {RequestBodyBytes}",
             Model, mime, originalDocument.Length, base64DocumentBytes, requestBodyBytes);
 
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        // Time response headers and body separately; these measurements contain no invoice content.
+        var requestTimer = Stopwatch.StartNew();
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogWarning(
+                "Anthropic Messages request did not receive response headers before cancellation. Elapsed {ElapsedMs}ms, request token cancelled {RequestTokenCancelled}.",
+                requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
+            throw;
+        }
+        var headersWaitMs = requestTimer.ElapsedMilliseconds;
         var requestId = response.Headers.TryGetValues("request-id", out var requestIds)
             ? requestIds.FirstOrDefault()
             : null;
-        var responseText = await response.Content.ReadAsStringAsync(cancellationToken);
+        logger.LogInformation(
+            "Anthropic Messages response headers received. HTTP {StatusCode}, request {RequestId}, headers wait {HeadersWaitMs}ms.",
+            (int)response.StatusCode, requestId, headersWaitMs);
+        string responseText;
+        var responseBodyTimer = Stopwatch.StartNew();
+        try
+        {
+            responseText = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogWarning(
+                "Anthropic Messages response body was not fully read before cancellation. HTTP {StatusCode}, request {RequestId}, headers wait {HeadersWaitMs}ms, body read elapsed {BodyReadElapsedMs}ms, total elapsed {TotalElapsedMs}ms, request token cancelled {RequestTokenCancelled}.",
+                (int)response.StatusCode, requestId, headersWaitMs, responseBodyTimer.ElapsedMilliseconds,
+                requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
+            response.Dispose();
+            throw;
+        }
+        var responseBodyReadMs = responseBodyTimer.ElapsedMilliseconds;
+        var responseBytes = Encoding.UTF8.GetByteCount(responseText);
+        logger.LogInformation(
+            "Anthropic Messages response body read completed. HTTP {StatusCode}, request {RequestId}, response bytes {ResponseBytes}, headers wait {HeadersWaitMs}ms, body read {BodyReadMs}ms, total elapsed {TotalElapsedMs}ms.",
+            (int)response.StatusCode, requestId, responseBytes, headersWaitMs, responseBodyReadMs,
+            requestTimer.ElapsedMilliseconds);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -140,8 +178,8 @@ public sealed class AnthropicHaikuClient(
             var status = response.StatusCode;
             var transient = IsTransientStatus((int)status);
             logger.LogWarning(
-                "Anthropic Messages request failed. HTTP {StatusCode}, error type {ErrorType}, request {RequestId}, response bytes {ResponseBytes}, transient {Transient}",
-                (int)status, errorType ?? "unknown", requestId, Encoding.UTF8.GetByteCount(responseText), transient);
+                "Anthropic Messages request failed. HTTP {StatusCode}, error type {ErrorType}, request {RequestId}, response bytes {ResponseBytes}, transient {Transient}, headers wait {HeadersWaitMs}ms, body read {BodyReadMs}ms, total elapsed {TotalElapsedMs}ms",
+                (int)status, errorType ?? "unknown", requestId, responseBytes, transient, headersWaitMs, responseBodyReadMs, requestTimer.ElapsedMilliseconds);
             var detail = string.IsNullOrWhiteSpace(errorMessage)
                 ? $"Anthropic Messages API returned HTTP {(int)status} with an empty or unreadable error body."
                 : $"Anthropic Messages API returned HTTP {(int)status}: {errorMessage}";
@@ -195,8 +233,8 @@ public sealed class AnthropicHaikuClient(
         var inputTokens = SafeTokenCount(root["usage"]?["input_tokens"]);
         var outputTokens = SafeTokenCount(root["usage"]?["output_tokens"]);
         logger.LogInformation(
-            "Anthropic sales-invoice extraction completed. Model {Model}, stop reason {StopReason}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
-            Model, stopReason, inputTokens, outputTokens, requestId);
+            "Anthropic sales-invoice extraction completed. Model {Model}, stop reason {StopReason}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}, headers wait {HeadersWaitMs}ms, body read {BodyReadMs}ms, total elapsed {TotalElapsedMs}ms",
+            Model, stopReason, inputTokens, outputTokens, requestId, headersWaitMs, responseBodyReadMs, requestTimer.ElapsedMilliseconds);
 
         return new AnthropicSalesInvoiceResult(
             extraction, Model, inputTokens, outputTokens, requestId, stopReason,
