@@ -262,29 +262,29 @@ The blank-rate rule is a hard invariant: if independent evidence says the source
 
 If Haiku and OCR disagree on a critical field, use targeted Gemini Hydrogen verification. If the verifier remains unclear or signals still conflict, preserve the value as ambiguous and require operator correction. No “majority vote” across correlated readers.
 
-## 8. Generate Invoice UX — preserve existing design
+## 8. Generate Invoice UX — compact review contract
 
-No new screen, shell redesign or worker UX. Keep:
-- Route `#/sell/bill`.
-- Existing Create Invoice hierarchy, mobile layout, photo source picker and compact extracted-line review cards.
-- Existing floating Chat assistant unchanged.
+The shopkeeper-facing review contract is the compact pre-V2 interaction restored by PR #124 and specified in [handwritten-sales-invoice-review-simplification.md](./handwritten-sales-invoice-review-simplification.md). That document is authoritative for the review layout and controls; this V2 document describes extraction internals and must not reintroduce technical diagnostics into the normal review.
+
+Keep:
+- Route `#/sell/bill`, existing Create Invoice hierarchy, mobile layout, photo source picker and floating Chat assistant.
+- Source bill number/date and a read-only handwritten-total summary.
+- Compact item cards with description, optional serial number(s), quantity and one editable Unit price field.
+- Brand, model, HSN and discount inside the existing collapsed per-item disclosure.
 - Automatically growing verbatim-description fields.
-- Customer name/mobile required for final sale.
-- Serial/IMEI/barcode optional, with warnings and existing duplicate validation.
+- Customer name/mobile required for final sale; serial/IMEI/barcode optional, with existing warnings and duplicate validation.
 - Existing bill totals, GST, stock, payment, offline, print/WhatsApp, tenant and posting behaviour.
 
+Do not show the original-image/region preview, OCR transcript, competing candidate values, provenance labels, identifier-classification controls or confirmation checkboxes in the normal shopkeeper review. Provider comparisons remain internal diagnostics. Extraction warnings must be programmatically associated with the affected editable field using `aria-invalid` and `aria-describedby`, while preserving the compact visual design.
+
 Required states:
-1. **Idle:** current Import bill action and manual entry remain available.
-2. **Reading:** in-flow progress for Haiku + OCR; prevent duplicate submission.
-3. **Review:** original bill preview alongside editable extracted fields. Tap/zoom and pan on mobile; selecting a flagged field should make its source region easy to inspect.
-4. **Agreed:** agreement can reduce warning noise but does not hide critical values or bypass review.
-5. **Conflict:** clearly show “Check this value against the bill”; display competing readings and source region without exposing model jargon.
-6. **Missing vs unreadable:** distinguish “Not written on bill” from “Could not read” and “Please confirm”.
-7. **Verifier used:** do not show a misleading model winner badge; show that the field still needs operator confirmation.
-8. **Failure:** Retry reading or Continue manually; do not leave stale success messages.
-9. **Discard:** clear draft and source reference; apply unposted-document retention/deletion policy.
-10. **Add reviewed lines:** require description/model, positive quantity and shopkeeper-confirmed unit selling price for every line. Serial identifiers remain optional.
-11. **Post:** only existing Review bill and explicit sale confirmation can post the transaction.
+1. **Idle:** Import bill and manual entry remain available.
+2. **Reading:** in-flow progress; prevent duplicate submission.
+3. **Review:** compact editable review described above; all financial values remain subject to shopkeeper review.
+4. **Failure:** retry reading or continue manually; do not leave stale success messages.
+5. **Discard:** clear draft and source reference; apply the approved unposted-document retention/deletion policy.
+6. **Add reviewed lines:** require the existing description/model, positive quantity and shopkeeper-confirmed unit selling price rules; serial identifiers remain optional.
+7. **Post:** only the existing Review bill and explicit sale confirmation can post the transaction.
 
 ## 9. Original bill retention and transaction link
 
