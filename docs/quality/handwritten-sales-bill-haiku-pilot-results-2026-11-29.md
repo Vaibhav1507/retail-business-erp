@@ -113,6 +113,7 @@ This proves the client did not reach response headers within the 12-second attem
 
 - Instrumented rerun: 4 requests × US$0.08 conservative reservation = US$0.32; per-run cap US$0.68; zero requests blocked by the guard.
 - First rerun: 4 requests × US$0.08 reservation = US$0.32.
+- The reusable manual S10/S11 diagnostic workflow is now capped at the remaining US$0.36 per run (maximum four reserved requests) so a future explicitly approved rerun cannot exceed the original US$1 cumulative diagnostic authorization. No further paid run is planned.
 - **Cumulative reserved exposure across both reruns: US$0.64**, below the user-approved additional US$1 ceiling. These are reservations, not confirmed charges. Because all attempts were cancelled before returning usage, actual provider charges for the eight requests cannot be determined from the API responses. Do not report the actual cost as zero.
 - Both runs decrypted the original encrypted S01–S11 bundle to ephemeral runner storage and passed the cleanup step. Only S10/S11 were sent to Haiku. There were no Gemini/Groq calls, raw-response artifacts or production calls.
 - Both xUnit workflow invocations passed as runner/harness tests: they proved the two samples were processed, the cap was not exceeded and cleanup completed. They did **not** pass extraction and do not establish accuracy.
