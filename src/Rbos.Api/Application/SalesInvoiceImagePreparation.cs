@@ -40,7 +40,7 @@ public static class SalesInvoiceImagePreparation
     public const int MaxDecodedDimension = 8000;
     public const long MaxDecodedPixels = 12_000_000;
     public const int MinRegionDimension = 32;
-    public const int MaxPreparedImageBytes = 7_500_000;
+    public const int MaxPreparedImageBytes = 7_000_000;
     public const long MaxPreparedPayloadBytes = 12 * 1024 * 1024;
     public const int MaxPreparedPages = 24;
 
@@ -82,7 +82,8 @@ public static class SalesInvoiceImagePreparation
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var pages = new List<(int Number, byte[] Png)>();
+            int[] pageNumbers;
+            byte[]? rasterPng = null;
 
             if (mime == "application/pdf")
             {
@@ -91,15 +92,7 @@ public static class SalesInvoiceImagePreparation
                     return Fallback(timer, "pdf_page_discovery_failed");
                 if (pageTexts.Count > MaxPreparedPages)
                     return Fallback(timer, "pdf_page_count_exceeds_preparation_limit");
-
-                foreach (var page in pageTexts)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var png = PdfPageReader.RenderPng(source, page.Page);
-                    if (png is null)
-                        return Fallback(timer, "pdf_page_render_failed");
-                    pages.Add((page.Page, png));
-                }
+                pageNumbers = pageTexts.Select(page => page.Page).ToArray();
             }
             else if (mime is "image/jpeg" or "image/png" or "image/webp")
             {
@@ -125,17 +118,32 @@ public static class SalesInvoiceImagePreparation
                 if (!HasSufficientVisualContent(oriented))
                     return Fallback(timer, "image_quality_check_failed");
 
-                pages.Add((1, EncodePng(oriented)));
+                rasterPng = EncodePng(oriented);
+                if (rasterPng.Length > MaxPreparedImageBytes)
+                    return Fallback(timer, "prepared_page_exceeds_provider_limit");
+                pageNumbers = [1];
             }
             else
             {
                 return Fallback(timer, "unsupported_media_type");
             }
 
-            var output = new List<SalesInvoicePreparedImage>(pages.Count * (includeGroqOverview ? 5 : 4));
-            foreach (var (pageNumber, png) in pages)
+            // Render and process one PDF page at a time. Never retain all rendered source
+            // pages in memory: multi-page scans can otherwise multiply native bitmap usage.
+            var output = new List<SalesInvoicePreparedImage>();
+            long standardProviderBytes = 0;
+            long groqProviderBytes = 0;
+            foreach (var pageNumber in pageNumbers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var png = mime == "application/pdf"
+                    ? PdfPageReader.RenderPng(source, pageNumber)
+                    : rasterPng;
+                if (png is null)
+                    return Fallback(timer, "pdf_page_render_failed");
+                if (png.Length > MaxPreparedImageBytes)
+                    return Fallback(timer, "rendered_page_exceeds_provider_limit");
+
                 using var page = SKBitmap.Decode(png);
                 if (page is null)
                     return Fallback(timer, "rendered_page_decode_failed");
@@ -149,12 +157,14 @@ public static class SalesInvoiceImagePreparation
                 var headerBounds = VerticalRegion(page.Width, page.Height, 0.00, 0.40);
                 var tableBounds = VerticalRegion(page.Width, page.Height, 0.18, 0.90);
                 var footerBounds = VerticalRegion(page.Width, page.Height, 0.62, 1.00);
-
-                output.Add(Encode(page, pageNumber, "full_page",
-                    new SKRect(0, 0, page.Width, page.Height)));
-                output.Add(Encode(page, pageNumber, "header", ToRect(headerBounds)));
-                output.Add(Encode(page, pageNumber, "product_table", ToRect(tableBounds)));
-                output.Add(Encode(page, pageNumber, "footer_totals", ToRect(footerBounds)));
+                var pageImages = new List<SalesInvoicePreparedImage>(includeGroqOverview ? 5 : 4)
+                {
+                    Encode(page, pageNumber, "full_page",
+                        new SKRect(0, 0, page.Width, page.Height)),
+                    Encode(page, pageNumber, "header", ToRect(headerBounds)),
+                    Encode(page, pageNumber, "product_table", ToRect(tableBounds)),
+                    Encode(page, pageNumber, "footer_totals", ToRect(footerBounds))
+                };
 
                 if (includeGroqOverview)
                 {
@@ -172,28 +182,33 @@ public static class SalesInvoiceImagePreparation
                         DrawRegion(canvas, page, footerBounds, headerBounds.Height + tableBounds.Height);
                         canvas.Flush();
                     }
-                    output.Add(new SalesInvoicePreparedImage(
+                    pageImages.Add(new SalesInvoicePreparedImage(
                         pageNumber, "region_overview", "image/png", EncodePng(overview),
                         overview.Width, overview.Height));
                 }
+
+                if (pageImages.Any(item => item.Bytes.Length > MaxPreparedImageBytes))
+                    return Fallback(timer, "prepared_image_exceeds_provider_limit");
+
+                var pageStandardBytes = pageImages
+                    .Where(item => item.Region != "region_overview")
+                    .Sum(item => (long)item.Bytes.Length);
+                var pageGroqBytes = pageImages
+                    .Where(item => item.Region is "full_page" or "region_overview")
+                    .Sum(item => (long)item.Bytes.Length);
+                if (standardProviderBytes + pageStandardBytes > MaxPreparedPayloadBytes ||
+                    groqProviderBytes + pageGroqBytes > MaxPreparedPayloadBytes)
+                    return Fallback(timer, "provider_payload_exceeds_safe_limit");
+
+                standardProviderBytes += pageStandardBytes;
+                groqProviderBytes += pageGroqBytes;
+                output.AddRange(pageImages);
             }
-
-            if (output.Any(item => item.Bytes.Length > MaxPreparedImageBytes))
-                return Fallback(timer, "prepared_image_exceeds_provider_limit");
-
-            var standardProviderBytes = output
-                .Where(item => item.Region != "region_overview")
-                .Sum(item => (long)item.Bytes.Length);
-            var groqProviderBytes = output
-                .Where(item => item.Region is "full_page" or "region_overview")
-                .Sum(item => (long)item.Bytes.Length);
-            if (standardProviderBytes > MaxPreparedPayloadBytes || groqProviderBytes > MaxPreparedPayloadBytes)
-                return Fallback(timer, "provider_payload_exceeds_safe_limit");
 
             var totalBytes = output.Sum(item => (long)item.Bytes.Length);
             timer.Stop();
             return new SalesInvoiceImagePreparationResult(
-                output, pages.Count, timer.ElapsedMilliseconds, totalBytes, false, "prepared");
+                output, pageNumbers.Length, timer.ElapsedMilliseconds, totalBytes, false, "prepared");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
