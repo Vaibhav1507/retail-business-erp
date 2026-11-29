@@ -1,6 +1,6 @@
 # Handwritten sales-invoice accuracy improvement programme
 
-**Status:** User-approved, locked five-phase follow-on programme; Phase 1 not started  
+**Status:** User-approved, locked five-phase follow-on programme; Phase 1 in progress  
 **Approved:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice (`#/sell/bill`)  
@@ -9,6 +9,13 @@
 
 > This is a follow-on accuracy programme, not a rewrite of the current V2 release. The current provider, privacy, review/posting and UX contracts remain in force unless a phase explicitly evaluates a bounded change and records its evidence. This document records the user's later approval of the five-phase programme on 2026-11-29. It does not itself authorise paid provider calls, production configuration changes, merging, deployment, or changes to customer-data sharing. Every phase must respect the current V2 design and its Free-tier/privacy gates.
 
+## Owner-approved Phase 1 pilot cohort clarification — 2026-11-29
+
+For the current Phase 1 execution and closure, the user explicitly selected the **existing 11 source images S01–S11** as the complete pilot cohort. Do not ask the user to supply 50–100 invoices again, and do not block use or pilot closure on obtaining additional invoices. The 50–100 sample target above is a future aspiration for broader statistical confidence, not a prerequisite for this 11-image pilot.
+
+Use the full 11-image cohort for the Phase 1 operational/reliability baseline. Keep the historical seven app-output comparisons distinct and preserve the S06–S09 historical exclusion from those old comparisons. The 11-image pilot has no untouched holdout and must not be presented as statistically representative. Accuracy percentages require independently verified human labels; until labels are adjudicated, report only extraction success, field-presence, row-count, validation, reliability, latency and cost observations.
+
+All other Phase 1 privacy, evidence, retention, deterministic-validation and human-review rules remain unchanged.
 ## 1. Read these source-of-truth documents first
 
 Every new phase chat must read these from the current `main` branch before work:
