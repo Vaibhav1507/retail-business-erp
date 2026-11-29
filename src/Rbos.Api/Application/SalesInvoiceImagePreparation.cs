@@ -40,7 +40,7 @@ public sealed record SalesInvoiceImagePreparationResult(
 /// </summary>
 public static class SalesInvoiceImagePreparation
 {
-    public const int MaxDecodedDimension = 10000;
+    public const int MaxDecodedDimension = 8000;
     public const long MaxDecodedPixels = 12_000_000;
     public const int MinRegionDimension = 32;
     public const int MaxPreparedImageBytes = 7_500_000;
@@ -159,8 +159,10 @@ public static class SalesInvoiceImagePreparation
                 // Groq's configured vision model accepts at most three images per request.
                 // A two-image-per-page fallback view keeps the full page plus all three
                 // original-resolution regions in a single request without duplicate merges.
-                using var overview = new Image<Rgba32>(page.Width,
-                    headerBounds.Height + tableBounds.Height + footerBounds.Height);
+                var overviewHeight = headerBounds.Height + tableBounds.Height + footerBounds.Height;
+                if (overviewHeight > MaxDecodedDimension)
+                    return Fallback(timer, "region_overview_dimensions_out_of_bounds");
+                using var overview = new Image<Rgba32>(page.Width, overviewHeight);
                 CopyRegion(page, overview, headerBounds, 0);
                 CopyRegion(page, overview, tableBounds, headerBounds.Height);
                 CopyRegion(page, overview, footerBounds, headerBounds.Height + tableBounds.Height);
