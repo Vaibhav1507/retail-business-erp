@@ -54,6 +54,21 @@ public sealed class SalesInvoiceImagePreparationTests
     }
 
     [Fact]
+    public void Prepare_WithoutGroqShadow_DoesNotBuildRegionOverview()
+    {
+        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var source = new MemoryStream();
+        image.SaveAsPng(source);
+
+        var result = SalesInvoiceImagePreparation.Prepare(
+            "image/png", source.ToArray(), includeGroqOverview: false);
+
+        Assert.False(result.UsedFallback);
+        Assert.Equal(4, result.Images.Count);
+        Assert.DoesNotContain(result.Images, item => item.Region == "region_overview");
+    }
+
+    [Fact]
     public void Prepare_UnsupportedInput_UsesSafeFallback()
     {
         var result = SalesInvoiceImagePreparation.Prepare("text/plain", [1, 2, 3]);
@@ -80,6 +95,6 @@ public sealed class SalesInvoiceImagePreparationTests
         cancellation.Cancel();
 
         Assert.Throws<OperationCanceledException>(() =>
-            SalesInvoiceImagePreparation.Prepare("image/png", [1, 2, 3], cancellation.Token));
+            SalesInvoiceImagePreparation.Prepare("image/png", [1, 2, 3], cancellationToken: cancellation.Token));
     }
 }
