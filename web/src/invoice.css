@@ -1101,7 +1101,7 @@
 .invoice-import-callout .sales-invoice-uploader{flex:0 1 auto;min-width:0;max-width:100%}
 .invoice-import-callout .sales-invoice-uploader .item-tag-feedback,.invoice-import-callout .sales-invoice-uploader .item-tag-error{max-width:min(260px,calc(100vw - 48px));overflow-wrap:anywhere;text-align:right}
 .invoice-create-page [hidden]{display:none!important}
-.invoice-create-page .invoice-product-entry>textarea{height:76px;min-height:76px;max-height:76px;resize:none;overflow-y:auto}
+.invoice-create-page .invoice-product-entry>textarea{min-height:76px;resize:none;overflow-y:hidden}
 .invoice-create-page .invoice-product-entry .item-tag-uploader{position:relative;z-index:3}
 .invoice-create-page .invoice-product-entry .item-tag-feedback,.invoice-create-page .invoice-product-entry .item-tag-warning,.invoice-create-page .invoice-product-entry .item-tag-error{position:absolute;top:calc(100% + 7px);right:0;left:auto;z-index:8;width:min(260px,calc(100vw - 32px));max-width:calc(100vw - 32px);padding:9px 11px;border:1px solid #cfe1d6;border-radius:11px;background:#f0faf4;color:#145d40;box-shadow:0 8px 22px rgba(25,65,45,.14);text-align:left;overflow-wrap:anywhere}
 .invoice-extraction-review{display:grid;gap:14px;margin-top:20px;padding:16px;border:1px solid #dce7df;border-radius:18px;background:#f9fcfa}
