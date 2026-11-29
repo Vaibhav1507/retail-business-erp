@@ -1,13 +1,70 @@
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
-**Status:** Phase 1 in progress — implementation and code investigation partially complete; benchmark, secure replay storage and execution validation remain outstanding  
+**Status:** Phase 1 in progress — instrumentation merged and 11-image Haiku-only pilot executed; timeout diagnosis, independent gold-label review, secure replay controls and exit review remain open  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
-**Main base:** `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`  
-**Working branch:** `feat/phase1-handwritten-invoice-baseline`  
-**Phase 1 implementation code head:** `9e366144d838b46baba11120c54945b9c2a6e403`  
-**Working branch:** the branch ref contains the implementation commits and subsequent handover-only documentation updates; verify its current head from GitHub before continuing.
+**Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
+**Latest pilot branch:** `experiment/phase1-haiku-11-image-run-20261129`  
+**Latest pilot branch head before handover update:** `ff86d55cda7112cb2175db077d403a81158bca8e`  
+**Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
+
+> **Current checkpoint supersedes older execution-state statements below.** Earlier sections are retained as design/history unless explicitly updated. In particular, the S01–S11 source archive is now in the repository as encrypted ciphertext and the real Haiku-only pilot has run. Do not use the old “no source archive accessible/no provider call/no test execution” checkpoint as the current state.
+
+## Latest Phase 1 execution — 2026-11-29
+
+### What actually ran
+
+- PR #131 merged the Phase 1 instrumentation and encrypted-dataset integrity controls into `main` at `4c5330fabd0db99c21ef16aaf7a6105fe909dc83`.
+- Created a dedicated pilot branch from that exact `main` commit. Added `tests/Rbos.UnitTests/AnthropicHaikuPilotIntegrationTests.cs` and `.github/workflows/phase1-haiku-11-image-pilot.yml`.
+- GitHub Actions run #46231168653 verified/decrypted exactly S01–S11 into ephemeral runner storage, then passed all 11 through the current `SalesInvoiceCaptureService` with direct Haiku 5.5 only.
+- Effective experiment settings: model `claude-haiku-5-5`, prompt `sales-invoice-vision-v2`, schema `sales-invoice-schema-v1`, no effort override, Gemini shadow disabled and Groq shadow disabled. Existing 2-attempt/12-second Haiku retry and 25-second service budget were retained.
+- All 11 provider calls were serial. The runner emitted only sample IDs, status, dimensions, byte counts, token counts, field-presence counts, line counts, timing, warning/review counts and cost. No extracted invoice values, raw provider responses, prompts, images, base64 or customer PII were emitted or stored as artifacts.
+- Dataset verification and post-run deletion of `$RUNNER_TEMP/rbos-handwritten-bills` both passed. No production endpoint/configuration was touched.
+
+### Measured outcome
+
+| Measure | Result |
+|---|---:|
+| Samples processed | 11 / 11 |
+| Haiku structured extraction completed | 9 / 11 |
+| Haiku timed out after both attempts | 2 / 11 (S10, S11) |
+| Anthropic requests / attempts / retries | 13 / 13 / 2 |
+| Input / output tokens | 52,749 / 14,762 |
+| Mean elapsed time across all samples | 10,886 ms |
+| Warnings / review issues | 21 / 52 |
+| Estimated spend from returned usage | US$0.0126559 |
+| Approved spend ceiling | US$5.00 |
+| Requests blocked by cap | 0 |
+| Accuracy score | Not calculated — gold labels still pending |
+
+S01–S09 completed on the first attempt and returned `NeedsAttention` review drafts. S10 and S11 (both 1152×1536, 95,676 and 89,012 source bytes) each made two attempts and timed out at approximately 24 seconds, returning no extraction. S01–S09 are 864×1536 and completed. This is only an observed association in an 11-sample pilot; it does not prove image dimensions/size caused the timeouts. No completed response, status code, token usage or request ID was available for the timed-out attempts.
+
+Across successful drafts, all nine had a product-row description and amount; eight had quantity in all but S02/S03/S08; **none** had a non-null `unitPrice`. The current prompt explicitly leaves a genuinely blank source Rate cell empty, so do not treat that absence as a model error without checking the original field. Invoice numbers were present in all nine; dates in four; customer names in eight; customer phones in seven; grand totals in seven. These are presence counts only and are not exact-match accuracy.
+
+All nine successful outputs were marked `NeedsAttention`, which is the editable human-review state, not a provider failure. The test itself passed because all samples were attempted, the budget cap was respected and cleanup succeeded. It did not pass an accuracy threshold.
+
+Full privacy-safe sample metrics are in [Haiku pilot results 2026-11-29](./handwritten-sales-bill-haiku-pilot-results-2026-11-29.md).
+
+### Phase 1 issues and exit status
+
+1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. The two API requests were initiated, but the client cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
+2. **Gold labels:** all 11 remain pending. Independently transcribe all fields and physical rows, adjudicating S03's date/total and S10/S11 row counts and numeric values. Keep genuinely ambiguous/unreadable fields out of exact-match scoring. Do not use model output as ground truth.
+3. **Accuracy:** not scoreable. The 11-image cohort is the user-approved pilot, not statistically representative and not a holdout. The programme's 50–100 target remains aspirational for future statistical confidence; it is not a prerequisite for running this existing pilot.
+4. **Secure replay:** no access-controlled raw-response replay store, audit/retention controls or verified deletion workflow exists. Raw model outputs were not retained. Do not introduce raw response logging or CI artifacts as a shortcut.
+5. **Telemetry/cost:** this pilot recorded successful-response token usage and a run cost estimate. Timeouts have no returned token usage; their actual charge cannot be confirmed by response data. The runner's per-request conservative reserve enforced the US$5 ceiling.
+6. **Current decision:** Phase 1 remains **in progress**. Do not start Phase 2 until the timeout investigation, independent label adjudication, telemetry/privacy review and Phase 1 exit decision are documented.
+
+### Next concrete actions
+
+- Diagnose S10/S11 attempt timeouts without changing the current prompt/schema/model/effort or retry policy prematurely. Add/verify privacy-safe per-attempt duration and response/error classification sufficient to distinguish connect, request upload, server wait, response read and client cancellation.
+- Independently complete the S01–S11 field/row labels; preserve uncertain/unreadable/not-present states. Do not score uncertain fields.
+- Review the pilot harness and this report in a PR; retain it as a manually gated, non-production benchmark tool. No further live provider calls unless separately authorized under the same US$5 cumulative cap.
+- Confirm whether the existing V2 source evidence and data-use terms authorize any needed redacted replay. Keep raw-response storage disabled until a secure store and retention/deletion policy are explicitly approved.
+- Update the benchmark register with the execution status, but keep every gold-label status pending.
+- After these checks, make an explicit Phase 1 exit decision. Phase 2 is not authorized by the successful runner completion alone.
+
+**No merge, production deployment, production secret/configuration change or migration was performed as part of this pilot.**
 
 ## 1. Locked five-phase plan
 
@@ -23,7 +80,7 @@ Each phase is executed in a separate chat. This handover and the programme docum
 
 ## 2. Current repository and implementation baseline
 
-- Current `main` at Phase 1 start: `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`.
+- Phase 1 implementation started from the then-current `main` at `16b7d3ba05b1d45dbf9da48bdbf58a5a31ae4a41`; current `main` is now `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` after PR #131 merged.
 - The programme and this handover were already present on `main`; the previous handover's "not started" status was accurate at the start of this execution.
 - PRs #125, #126 and #127 are represented in current `main`. Haiku 5.5 remains the primary reader. Gemini Hydrogen and Groq Qwen 3.8 27B are independent parallel readers; Gemini is first fallback and Groq second fallback when enabled.
 - Current repository `src/Rbos.Api/appsettings.json`: `Gemini:SalesInvoiceShadowEnabled=true`; `Groq:SalesInvoiceShadowEnabled=false`. The actual Cloud Run environment overrides, runtime secrets, Gemini account tier and production flag values were not accessible through the connected repository tools and are **not verified**. Do not infer production state from appsettings.
@@ -124,7 +181,7 @@ Known measurement gaps:
 - The historical register records 11 received source bills: S01–S09 Monika Electronics and S10–S11 Anil Sports & Stationery.
 - Seven historical app-output comparisons are recorded: MONIKA-001–005 and ANIL-001–002. Their source descriptions, uncertain characters, row counts and totals are explicitly provisional. The gold-label status for the source register remains `pending`; there is no verified gold set and no valid numeric accuracy result.
 - S06–S09 were explicitly excluded from the earlier seven-case comparison cohort by the prior user decision. Preserve that historic exclusion for app-output comparisons; do not silently relabel those cases as prior baseline runs.
-- Source images are not in Git. The repository records their receipt in the prior conversation, but no benchmark image archive was accessible from this execution. Do not fabricate samples or claim a new run.
+- Source images are not in Git as plaintext. The encrypted S01-S11 bundle is present at `experiments/handwritten-bill-benchmark/private-dataset-v1.enc`; the pilot workflow decrypted and verified it in ephemeral runner storage, then removed the plaintext. The 2026-11-29 Haiku-only execution is recorded in the linked pilot report.
 
 ### Target benchmark and split
 
@@ -164,7 +221,7 @@ Report separately for Haiku-primary selections and each selected fallback:
 
 - Code inspection shows the second attempt timeout is caught at the outer `RunHaikuAttemptAsync` boundary when the original HTTP request has not been cancelled. It is reported as Haiku `timeout`, after which the provider selector can choose enabled Gemini/Groq fallback. External request cancellation still propagates.
 - A focused regression test was added for a first transient 502 followed by a second-attempt timeout and a successful enabled Gemini fallback.
-- **Test status:** added but not executed in this environment. The defect is not demonstrated by static inspection; runtime confirmation awaits the focused test.
+- **Test status:** the dedicated 11-image live runner executed successfully. It reproduced two second-attempt timeouts on S10/S11. The separate deterministic service regression test for first-attempt transient failure followed by second-attempt timeout should still be run in the appropriate focused suite.
 
 ### Large Anthropic image requests
 
@@ -283,7 +340,7 @@ Before Phase 2 implementation:
 - The 10,000,000-byte base64 preflight makes an image-size rejection deterministic, but dimensions are not inspected. No historic Anthropic request IDs/logs were available to prove the cause of the reported historical HTTP 400s.
 - Static inspection shows the second internal Haiku attempt timeout is classified as a provider timeout when the original caller request has not been cancelled, allowing the existing fallback selector to proceed. The regression test for transient first-attempt failure followed by second-attempt timeout was added but has not been executed; this is not yet runtime proof.
 - Focused tests were added/updated on the branch, but they have not been executed. A local repository checkout/.NET test runtime was not available through this execution environment. CI was deliberately not triggered under the programme rule.
-- No Haiku-only or fallback baseline numbers are available. No provider call was made.
+- A Haiku-only 11-image pilot is now measured (see latest execution above and linked report). No Gemini/Groq comparison or fallback baseline was run in this pilot.
 
 ### Privacy and approval gates
 
@@ -335,7 +392,7 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 
 - Current V2 source-of-truth is Haiku 5.5 primary, with Gemini 4 Hydrogen and Groq Qwen 3.8 27B parallel shadow readers behind explicit flags; no production flags are changed by this work.
 - Real customer bills must not be sent to Gemini Free Tier; V2 requires approved paid data-use terms. Groq requires account-level Zero Data Retention before real customer invoices. The legacy Haiku-vs-Gemini runner still targets Gemini 3.8 Flash sequentially and can make up to 22 requests; it is not the current architecture and was not run.
-- No provider call or new spend was made. A Haiku-primary / fallback baseline is therefore still unmeasured. The existing synthetic Haiku smoke recorded in the V2 handover is not a real handwritten-bill accuracy baseline.
+- The synthetic Haiku smoke workflow was executed once and failed its synthetic invoice-number assertion (expected `SMOKE-001`, actual empty string) after the API key passed the missing-secret guard; this is not an authentication failure. The real 11-image Haiku-only pilot then completed with 9/11 structured extractions and 2/11 timeouts. This remains an operational pilot, not an accuracy baseline because gold labels are pending.
 
 ### Remaining Phase 1 exit gates
 
@@ -352,21 +409,21 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 
 ## Dataset integrity correction — 2026-11-29
 
-- Owner has configured repository Actions secret HANDWRITTEN_BILLS_AES256_KEY (reported by owner; GitHub does not expose secret values for read-back).
+- Owner has configured repository Actions secret HANDWRITTEN_BILLS_AES256_KEY (reported by owner; GitHub does not expose secret values for read-back). The 2026-11-29 ephemeral runner successfully decrypted and verified the exact 11-image bundle.
 - Cross-verification of the supplied 602,823-byte encrypted bundle succeeded locally using AES-256-GCM authentication. The ZIP contains exactly S01-S11 and a manifest; every image SHA-256, byte length and dimension matches the manifest.
 - The image payloads are WebP, despite the ZIP members being named .jpg. The validator now detects actual image format from bytes, accepts JPEG/PNG/WebP, checks dimensions and byte lengths, and extracts using the correct extension without recompressing source bytes.
 - The encrypted bundle is added to this Phase 1 PR branch as experiments/handwritten-bill-benchmark/private-dataset-v1.enc by reusing the existing ciphertext Git blob; it is not re-encrypted.
 - Local dataset tests: 4 passed, 0 failed. The actual encrypted 11-image bundle was decrypted and verified locally; all 11 are WebP. No image content or key is emitted by test output.
-- GitHub Actions has not been triggered. The owner will run the workflow. GitHub only exposes workflow_dispatch workflows that exist on the default branch, so PR #131 must be merged before manual dispatch.
+- The dataset integrity workflow was manually run after PR #131 merged: Actions run #46229214507 completed successfully. It performs no provider calls. The separate Haiku 11-image run is Actions run #46231168653 and is documented above.
 - The 11-image pilot remains development-only, labels remain provisional, and there is no accuracy baseline or valid holdout. Phase 1 remains in progress; Phase 2 remains gated.
 
 ## Latest CI follow-up — 2026-11-29
 
-- PR #131 remains open and in draft; no merge or deployment has been performed. Current feature branch head: `9bb558bb9079af3761daf988ecd5f8d21e0b6276`.
+- PR #131 is merged to `main` at `4c5330fabd0db99c21ef16aaf7a6105fe909dc83`. The pilot harness/results are on `experiment/phase1-haiku-11-image-run-20261129`; this branch is being prepared for review. No production deployment was performed.
 - The first dataset-code CI run (#46228477524) failed only because the validator error text said “11 JPEGs” while the test expected the format-neutral “11 images”. The archive itself decrypted and validated in the first two tests; the failure was an assertion-message mismatch, not a cryptographic or image-validation failure.
 - Corrected the validator message to be format-neutral in commit `9bb558bb9079af3761daf988ecd5f8d21e0b6276`.
 - Follow-up dataset integrity PR run #46228724701 completed successfully: dataset unit tests passed and the tracked-plaintext guard passed. The decrypt-and-verify job was skipped because this was a pull-request event; the manual `workflow_dispatch` job has not yet been run.
 - The regular RBOS CI run #46228724710 is still in progress at this checkpoint. Frontend job passed; backend and PostgreSQL integration jobs are still running. Do not report full CI as green until both finish successfully.
 - The GitHub Actions secret is reported by the owner as configured; secret values cannot be read back. After PR #131 is merged to make the workflow available on the default branch, the owner must run “Handwritten sales-bill dataset integrity” manually with `verify_encrypted_dataset=true`. That verifies the actual repository ciphertext with the configured secret on an ephemeral runner.
 - This integrity workflow performs no model/API calls, uploads no artifacts and does not produce an accuracy baseline.
-- Phase 1 remains incomplete: the 11-image pilot labels are provisional; a second human review/adjudication, larger 50–100 corpus (when available), approved secure raw-response replay store/retention, complete per-provider attempt correlation and an approved Haiku-primary/fallback baseline remain outstanding. Phase 2 remains gated.
+- Phase 1 remains incomplete: the 11-image pilot labels are pending human adjudication; timeout root cause and full privacy/telemetry review remain open; secure raw-response replay remains disabled. A larger 50–100 corpus is aspirational for future statistical confidence, not a blocker to use the existing 11-image pilot. Phase 2 remains gated.
