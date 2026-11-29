@@ -11,6 +11,21 @@ namespace Rbos.UnitTests;
 public sealed class SalesInvoiceCaptureContractTests
 {
     [Fact]
+    public void TryGetImageDimensions_ReadsPngAndJpegHeadersWithoutDecoding()
+    {
+        var png = new byte[24];
+        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(png, 0);
+        "IHDR"u8.CopyTo(png.AsSpan(12));
+        png[16] = 0; png[17] = 0; png[18] = 2; png[19] = 88; // 600
+        png[20] = 0; png[21] = 0; png[22] = 3; png[23] = 32; // 800
+
+        var jpeg = new byte[] { 0xff, 0xd8, 0xff, 0xc0, 0x00, 0x07, 0x08, 0x00, 0x30, 0x00, 0x40 };
+
+        Assert.Equal((600, 800), SalesInvoiceCaptureService.TryGetImageDimensions("image/png", png));
+        Assert.Equal((64, 48), SalesInvoiceCaptureService.TryGetImageDimensions("image/jpeg", jpeg));
+        Assert.Null(SalesInvoiceCaptureService.TryGetImageDimensions("application/pdf", png));
+    }
+    [Fact]
     public void SalesInvoiceShadowReaders_ReuseExistingKeysOnlyWhenExplicitlyEnabled()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -633,6 +648,41 @@ public sealed class SalesInvoiceCaptureContractTests
     }
 
 
+    [Fact]
+    public async Task HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Anthropic:ApiKey"] = "test-anthropic-key",
+            ["Anthropic:SalesInvoiceModel"] = "claude-haiku-5-5",
+            ["Gemini:ApiKey"] = "test-gemini-key",
+            ["Gemini:SalesInvoiceShadowEnabled"] = "true",
+            ["Groq:SalesInvoiceShadowEnabled"] = "false",
+            ["AiPerformance:SalesInvoiceTotalProviderBudgetSeconds"] = "25",
+            ["AiPerformance:SalesInvoiceHaikuAttemptTimeoutSeconds"] = "5",
+            ["AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds"] = "5"
+        }).Build();
+
+        var haikuHandler = new SecondAttemptTimeoutHandler();
+        using var haikuHttp = new HttpClient(haikuHandler);
+        using var shadowHttp = new HttpClient(new SuccessfulGeminiHandler());
+        var haiku = new AnthropicHaikuClient(
+            haikuHttp, configuration, NullLogger<AnthropicHaikuClient>.Instance);
+        var groq = new GroqVisionClient(
+            shadowHttp, configuration, NullLogger<GroqVisionClient>.Instance);
+        var service = new SalesInvoiceCaptureService(
+            shadowHttp, haiku, groq, configuration, NullLogger<SalesInvoiceCaptureService>.Instance);
+
+        var result = await service.ExtractAsync(
+            "image/jpeg", [0xFF, 0xD8, 0xFF, 0xD9], Guid.NewGuid(), CancellationToken.None);
+
+        Assert.NotNull(result.Value);
+        var response = JsonNode.Parse(JsonSerializer.Serialize(result.Value))!;
+        Assert.Equal(2, haikuHandler.AttemptCount);
+        Assert.Equal("Gemini", response["provider"]?["name"]?.GetValue<string>());
+        Assert.Equal("timeout", response["providerComparison"]?["providers"]?[0]?["status"]?.GetValue<string>());
+    }
+
     private sealed class ParallelVisionHandler : HttpMessageHandler
     {
         readonly TaskCompletionSource<bool> bothStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -681,6 +731,59 @@ public sealed class SalesInvoiceCaptureContractTests
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
             };
+        }
+    }
+
+    private sealed class SecondAttemptTimeoutHandler : HttpMessageHandler
+    {
+        int attemptCount;
+        public int AttemptCount => Volatile.Read(ref attemptCount);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref attemptCount) == 1)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadGateway)
+                {
+                    Headers = { { "request-id", "req_phase1_first_transient" } },
+                    Content = new StringContent(
+                        """{"type":"error","error":{"type":"api_error","message":"temporary failure"}}""",
+                        Encoding.UTF8, "application/json")
+                };
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("The timed-out request should not complete.");
+        }
+    }
+
+    private sealed class SuccessfulGeminiHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            const string extraction = """{"lines":[{"description":"Test item","quantity":1,"amount":100}]}""";
+            var body = new JsonObject
+            {
+                ["candidates"] = new JsonArray(new JsonObject
+                {
+                    ["finishReason"] = "STOP",
+                    ["content"] = new JsonObject
+                    {
+                        ["parts"] = new JsonArray(new JsonObject { ["text"] = extraction })
+                    }
+                }),
+                ["usageMetadata"] = new JsonObject
+                {
+                    ["promptTokenCount"] = 12,
+                    ["candidatesTokenCount"] = 14
+                }
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+            });
         }
     }
 

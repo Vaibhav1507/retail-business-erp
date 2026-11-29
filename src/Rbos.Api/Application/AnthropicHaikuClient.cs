@@ -10,16 +10,22 @@ public sealed record AnthropicSalesInvoiceResult(
     string Model,
     int InputTokens,
     int OutputTokens,
-    string? RequestId);
+    string? RequestId,
+    string StopReason,
+    int InputBytes,
+    int Base64DocumentBytes,
+    int RequestBodyBytes);
 
 public sealed class AnthropicApiException(
     string message,
     HttpStatusCode? statusCode,
     string? requestId,
-    bool isTransient) : HttpRequestException(message, null, statusCode)
+    bool isTransient,
+    string? errorType) : HttpRequestException(message, null, statusCode)
 {
     public string? RequestId { get; } = requestId;
     public bool IsTransient { get; } = isTransient;
+    public string? ErrorType { get; } = errorType;
 }
 
 /// <summary>
@@ -34,6 +40,7 @@ public sealed class AnthropicHaikuClient(
 {
     const string MessagesEndpoint = "https://api.anthropic.com/v1/messages";
     const string DefaultApiVersion = "2023-06-01";
+    const int MaxBase64ImageBytes = 10_000_000;
 
     public string Model =>
         configuration["Anthropic:SalesInvoiceModel"] ??
@@ -61,11 +68,24 @@ public sealed class AnthropicHaikuClient(
         if (mime is not ("image/jpeg" or "image/png" or "image/webp" or "application/pdf"))
             throw new ArgumentOutOfRangeException(nameof(mime), "Unsupported Anthropic vision media type.");
 
+        var base64Document = Convert.ToBase64String(originalDocument);
+        var base64DocumentBytes = Encoding.UTF8.GetByteCount(base64Document);
+        if (mime.StartsWith("image/", StringComparison.Ordinal) &&
+            base64DocumentBytes > MaxBase64ImageBytes)
+        {
+            logger.LogWarning(
+                "Anthropic sales-invoice image rejected before request. Encoded image bytes {Base64DocumentBytes} exceed the direct API per-image limit {MaxBase64ImageBytes}.",
+                base64DocumentBytes, MaxBase64ImageBytes);
+            throw new ArgumentOutOfRangeException(
+                nameof(originalDocument),
+                "The encoded image exceeds Anthropic's direct Messages API per-image limit.");
+        }
+
         var source = new JsonObject
         {
             ["type"] = "base64",
             ["media_type"] = mime,
-            ["data"] = Convert.ToBase64String(originalDocument)
+            ["data"] = base64Document
         };
         var sourceBlock = mime == "application/pdf"
             ? new JsonObject { ["type"] = "document", ["source"] = source }
@@ -100,7 +120,13 @@ public sealed class AnthropicHaikuClient(
         request.Headers.TryAddWithoutValidation(
             "anthropic-version",
             configuration["Anthropic:ApiVersion"] ?? DefaultApiVersion);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        var requestBody = body.ToJsonString();
+        var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
+
+        logger.LogInformation(
+            "Anthropic sales-invoice request prepared. Model {Model}, media type {MediaType}, input bytes {InputBytes}, base64 document bytes {Base64DocumentBytes}, JSON request bytes {RequestBodyBytes}",
+            Model, mime, originalDocument.Length, base64DocumentBytes, requestBodyBytes);
 
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         var requestId = response.Headers.TryGetValues("request-id", out var requestIds)
@@ -119,7 +145,7 @@ public sealed class AnthropicHaikuClient(
             var detail = string.IsNullOrWhiteSpace(errorMessage)
                 ? $"Anthropic Messages API returned HTTP {(int)status} with an empty or unreadable error body."
                 : $"Anthropic Messages API returned HTTP {(int)status}: {errorMessage}";
-            throw new AnthropicApiException(detail, status, requestId, transient);
+            throw new AnthropicApiException(detail, status, requestId, transient, errorType);
         }
 
         JsonObject root;
@@ -139,7 +165,12 @@ public sealed class AnthropicHaikuClient(
         if (string.Equals(stopReason, "refusal", StringComparison.OrdinalIgnoreCase))
             throw new VisionProviderRefusalException("Anthropic declined the sales-invoice extraction request.");
         if (!string.Equals(stopReason, "end_turn", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning(
+                "Anthropic sales-invoice response was incomplete. Stop reason {StopReason}, request {RequestId}.",
+                stopReason ?? "missing", requestId);
             throw new InvalidDataException("Anthropic did not finish the structured extraction response.");
+        }
 
         var text = (root["content"] as JsonArray)?
             .OfType<JsonObject>()
@@ -164,10 +195,12 @@ public sealed class AnthropicHaikuClient(
         var inputTokens = SafeTokenCount(root["usage"]?["input_tokens"]);
         var outputTokens = SafeTokenCount(root["usage"]?["output_tokens"]);
         logger.LogInformation(
-            "Anthropic sales-invoice extraction completed. Model {Model}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
-            Model, inputTokens, outputTokens, requestId);
+            "Anthropic sales-invoice extraction completed. Model {Model}, stop reason {StopReason}, input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
+            Model, stopReason, inputTokens, outputTokens, requestId);
 
-        return new AnthropicSalesInvoiceResult(extraction, Model, inputTokens, outputTokens, requestId);
+        return new AnthropicSalesInvoiceResult(
+            extraction, Model, inputTokens, outputTokens, requestId, stopReason,
+            originalDocument.Length, base64DocumentBytes, requestBodyBytes);
     }
 
     static JsonObject RemoveUnsupportedSchemaConstraints(JsonObject schema)

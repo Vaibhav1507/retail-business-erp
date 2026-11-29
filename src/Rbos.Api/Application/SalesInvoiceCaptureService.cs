@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -27,6 +28,69 @@ public sealed class SalesInvoiceCaptureService(
     public const string GroqFreeTierVisionModel = "qwen/qwen3.8-27b";
     static readonly string[] Allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
+    /// <summary>Reads raster dimensions from common image headers without decoding or modifying source bytes.</summary>
+    public static (int Width, int Height)? TryGetImageDimensions(string mime, ReadOnlySpan<byte> bytes)
+    {
+        if (mime == "image/png" && bytes.Length >= 24 &&
+            bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+            bytes.Slice(12, 4).SequenceEqual("IHDR"u8))
+        {
+            var width = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(16, 4));
+            var height = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(20, 4));
+            return width > 0 && height > 0 ? (width, height) : null;
+        }
+
+        if (mime == "image/webp" && bytes.Length >= 30 &&
+            bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8))
+        {
+            if (bytes.Slice(12, 4).SequenceEqual("VP8X"u8))
+            {
+                var width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16);
+                var height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16);
+                return (width, height);
+            }
+            if (bytes.Slice(12, 4).SequenceEqual("VP8 "u8) && bytes.Length >= 30 &&
+                bytes[23] == 0x9d && bytes[24] == 0x01 && bytes[25] == 0x2a)
+            {
+                var width = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(26, 2)) & 0x3fff;
+                var height = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(28, 2)) & 0x3fff;
+                return width > 0 && height > 0 ? (width, height) : null;
+            }
+            if (bytes.Slice(12, 4).SequenceEqual("VP8L"u8) && bytes.Length >= 25 && bytes[20] == 0x2f)
+            {
+                var width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8);
+                var height = 1 + ((bytes[22] & 0xc0) >> 6) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10);
+                return (width, height);
+            }
+        }
+
+        if (mime != "image/jpeg" || bytes.Length < 4 || bytes[0] != 0xff || bytes[1] != 0xd8)
+            return null;
+
+        var offset = 2;
+        while (offset + 4 <= bytes.Length)
+        {
+            while (offset < bytes.Length && bytes[offset] != 0xff) offset++;
+            while (offset < bytes.Length && bytes[offset] == 0xff) offset++;
+            if (offset >= bytes.Length) break;
+            var marker = bytes[offset++];
+            if (marker is 0xd8 or 0xd9 or 0x01 or >= 0xd0 and <= 0xd7) continue;
+            if (offset + 2 > bytes.Length) break;
+            var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset, 2));
+            if (segmentLength < 2 || offset + segmentLength > bytes.Length) break;
+            var isStartOfFrame = marker is 0xc0 or 0xc1 or 0xc2 or 0xc3 or
+                0xc5 or 0xc6 or 0xc7 or 0xc9 or 0xca or 0xcb or 0xcd or 0xce or 0xcf;
+            if (isStartOfFrame && segmentLength >= 7)
+            {
+                var height = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset + 3, 2));
+                var width = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset + 5, 2));
+                return width > 0 && height > 0 ? (width, height) : null;
+            }
+            offset += segmentLength;
+        }
+        return null;
+    }
+
     public static bool IsSupportedMime(string? mime) => mime is not null && Allowed.Contains(mime, StringComparer.OrdinalIgnoreCase);
 
     // Sales shadow readers reuse the already-configured provider credentials, but only
@@ -46,6 +110,7 @@ public sealed class SalesInvoiceCaptureService(
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public const string ExtractionPromptVersion = "sales-invoice-vision-v2";
+    public const string ExtractionSchemaVersion = "sales-invoice-schema-v1";
 
     const string Prompt = """
         Read the complete image as one already-issued customer sales bill for an Indian retail shop.
@@ -87,6 +152,18 @@ public sealed class SalesInvoiceCaptureService(
                 return ServiceResult<object>.Fail("Choose a JPEG, PNG, WebP photo or PDF invoice (maximum 8 MB).", 415);
             if (bytes.Length is 0 or > MaxFileBytes || !MatchesType(bytes, mime))
                 return ServiceResult<object>.Fail("The invoice is empty, larger than 8 MB, corrupt or not the type it claims to be.");
+
+            log.LogInformation(
+                "Sales invoice extraction started. Input bytes {InputBytes}, media type {MediaType}, prompt {PromptVersion}, schema {SchemaVersion}, Haiku model {HaikuModel}, Haiku effort {HaikuEffort}, Gemini shadow enabled {GeminiShadowEnabled}, Groq shadow enabled {GroqShadowEnabled}",
+                bytes.Length, mime, ExtractionPromptVersion, ExtractionSchemaVersion, haiku.Model,
+                "not_specified_model_default",
+                cfg.GetValue("Gemini:SalesInvoiceShadowEnabled", false),
+                cfg.GetValue("Groq:SalesInvoiceShadowEnabled", false));
+
+            var imageDimensions = TryGetImageDimensions(mime, bytes);
+            log.LogInformation(
+                "Sales invoice source metadata. Input bytes {InputBytes}, media type {MediaType}, image width {ImageWidth}, image height {ImageHeight}, trace {TraceId}",
+                bytes.Length, mime, imageDimensions?.Width, imageDimensions?.Height, Activity.Current?.TraceId.ToString());
 
             using var requestBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             requestBudget.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(
@@ -209,8 +286,9 @@ public sealed class SalesInvoiceCaptureService(
             var latencySloMs = Math.Clamp(cfg.GetValue("AiPerformance:SalesInvoiceLatencySloMs", 15_000), 1_000, 60_000);
             var haikuFallbackRequired = haikuAttempt.Extraction is null;
             log.LogInformation(
-                "Sales invoice parallel vision comparison. Prompt {PromptVersion}; Haiku {HaikuStatus} {HaikuMs}ms; Gemini {GeminiStatus} {GeminiMs}ms; Groq {GroqStatus} {GroqMs}ms; selected {SelectedProvider}; Haiku fallback required {HaikuFallbackRequired}; peer assessment {HaikuPeerAssessment}; shadow-consensus differences [{HaikuConsensusDifferences}]; peer disagreement {PeerDisagreement}; Haiku/Gemini mismatches {HaikuGeminiMismatchCount} [{HaikuGeminiMismatchFields}]; Haiku/Groq mismatches {HaikuGroqMismatchCount} [{HaikuGroqMismatchFields}]; Gemini/Groq mismatches {GeminiGroqMismatchCount} [{GeminiGroqMismatchFields}]; total {TotalMs}ms; trace {TraceId}",
-                ExtractionPromptVersion, haikuAttempt.Status, haikuAttempt.LatencyMs,
+                "Sales invoice parallel vision comparison. Prompt {PromptVersion}; schema {SchemaVersion}; Haiku model {HaikuModel}; Haiku effort {HaikuEffort}; input bytes {InputBytes}; media type {MediaType}; Haiku {HaikuStatus} {HaikuMs}ms; Gemini {GeminiStatus} {GeminiMs}ms; Groq {GroqStatus} {GroqMs}ms; selected {SelectedProvider}; Haiku fallback required {HaikuFallbackRequired}; peer assessment {HaikuPeerAssessment}; shadow-consensus differences [{HaikuConsensusDifferences}]; peer disagreement {PeerDisagreement}; Haiku/Gemini mismatches {HaikuGeminiMismatchCount} [{HaikuGeminiMismatchFields}]; Haiku/Groq mismatches {HaikuGroqMismatchCount} [{HaikuGroqMismatchFields}]; Gemini/Groq mismatches {GeminiGroqMismatchCount} [{GeminiGroqMismatchFields}]; total {TotalMs}ms; trace {TraceId}",
+                ExtractionPromptVersion, ExtractionSchemaVersion, haiku.Model, "not_specified_model_default",
+                bytes.Length, mime, haikuAttempt.Status, haikuAttempt.LatencyMs,
                 geminiAttempt.Status, geminiAttempt.LatencyMs,
                 groqAttempt.Status, groqAttempt.LatencyMs,
                 providerName, haikuFallbackRequired, haikuPeerAssessment, string.Join(",", haikuShadowConsensusDifferences), hasPeerDisagreement,
@@ -218,6 +296,11 @@ public sealed class SalesInvoiceCaptureService(
                 ComparisonMismatchCount(haikuVsGroq), ComparisonMismatchSummary(haikuVsGroq),
                 ComparisonMismatchCount(geminiVsGroq), ComparisonMismatchSummary(geminiVsGroq),
                 timer.ElapsedMilliseconds, Activity.Current?.TraceId.ToString());
+            log.LogInformation(
+                "Sales invoice validation completed. Final state {FinalState}, extracted rows {RowCount}, review issue count {ReviewIssueCount}, review issue fields [{ReviewIssueFields}], selected provider {SelectedProvider}, trace {TraceId}",
+                needsAttention ? "NeedsAttention" : "ReadyForReview", lines.Count, reviewIssues.Count,
+                string.Join(",", reviewIssues.Select(issue => issue.Field).Distinct(StringComparer.Ordinal)),
+                providerName, Activity.Current?.TraceId.ToString());
             if (timer.ElapsedMilliseconds > latencySloMs)
                 log.LogWarning("Sales invoice extraction exceeded its configured latency SLO. Total {TotalMs}ms, target {LatencySloMs}ms",
                     timer.ElapsedMilliseconds, latencySloMs);
@@ -234,6 +317,7 @@ public sealed class SalesInvoiceCaptureService(
                 {
                     mode = "parallel-shadow",
                     promptVersion = ExtractionPromptVersion,
+                    schemaVersion = ExtractionSchemaVersion,
                     accuracyNote = "Provider agreement is not ground-truth accuracy.",
                     haikuPeerAssessment,
                     haikuShadowConsensusDifferences,
@@ -275,13 +359,16 @@ public sealed class SalesInvoiceCaptureService(
                 return new SalesInvoiceProviderAttempt("Anthropic", result?.Model ?? "claude-haiku-5-5", "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
 
             log.LogInformation(
-                "Haiku sales-invoice usage recorded. Input tokens {InputTokens}, output tokens {OutputTokens}, request {RequestId}",
-                result.InputTokens, result.OutputTokens, result.RequestId);
+                "Haiku sales-invoice usage recorded. Model {Model}, input tokens {InputTokens}, output tokens {OutputTokens}, stop reason {StopReason}, input bytes {InputBytes}, base64 document bytes {Base64DocumentBytes}, JSON request bytes {RequestBodyBytes}, request {RequestId}",
+                result.Model, result.InputTokens, result.OutputTokens, result.StopReason,
+                result.InputBytes, result.Base64DocumentBytes, result.RequestBodyBytes, result.RequestId);
             return new SalesInvoiceProviderAttempt("Anthropic", result.Model, "success", result.Extraction, timer.ElapsedMilliseconds);
         }
         catch (OperationCanceledException) when (!requestToken.IsCancellationRequested)
         {
-            return new SalesInvoiceProviderAttempt("Anthropic", "claude-haiku-5-5", "timeout", null, timer.ElapsedMilliseconds);
+            log.LogWarning("Haiku sales-invoice extraction timed out after its bounded attempts. Elapsed {ElapsedMs}ms.",
+                timer.ElapsedMilliseconds);
+            return new SalesInvoiceProviderAttempt("Anthropic", haiku.Model, "timeout", null, timer.ElapsedMilliseconds);
         }
         catch (Exception error) when (error is not OutOfMemoryException && error is not OperationCanceledException)
         {
@@ -371,34 +458,47 @@ public sealed class SalesInvoiceCaptureService(
             ct.ThrowIfCancellationRequested();
             using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             attemptBudget.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+            var attemptTimer = Stopwatch.StartNew();
+            log.LogInformation("Haiku sales-invoice attempt started. Attempt {Attempt} of {MaximumAttempts}, timeout {TimeoutSeconds}s.",
+                attempt, maximumAttempts, timeoutSeconds);
             try
             {
                 var result = await haiku.ExtractAsync(
                     mime, original, BuildAnthropicResponseJsonSchema(),
                     Prompt,
                     attemptBudget.Token);
-                if (result is not null) return result;
+                if (result is not null)
+                {
+                    log.LogInformation("Haiku sales-invoice attempt completed. Attempt {Attempt}, elapsed {ElapsedMs}ms, stop reason {StopReason}.",
+                        attempt, attemptTimer.ElapsedMilliseconds, result.StopReason);
+                    return result;
+                }
             }
             catch (AnthropicApiException error)
             {
                 log.LogWarning(
-                    "Haiku sales-invoice attempt failed. Attempt {Attempt}, HTTP {StatusCode}, request {RequestId}, transient {Transient}",
-                    attempt, (int?)error.StatusCode, error.RequestId, error.IsTransient);
+                    "Haiku sales-invoice attempt failed. Attempt {Attempt} of {MaximumAttempts}, HTTP {StatusCode}, error type {ProviderErrorType}, request {RequestId}, transient {Transient}, retrying {Retrying}, elapsed {ElapsedMs}ms",
+                    attempt, maximumAttempts, (int?)error.StatusCode, error.ErrorType, error.RequestId,
+                    error.IsTransient, error.IsTransient && attempt < maximumAttempts, attemptTimer.ElapsedMilliseconds);
                 if (!error.IsTransient || attempt == maximumAttempts) return null;
             }
             catch (HttpRequestException error) when (attempt < maximumAttempts &&
                 (error.StatusCode is null || (int)error.StatusCode >= 500 || (int)error.StatusCode is 408 or 425 or 429))
             {
-                log.LogWarning("Haiku sales-invoice network attempt failed. Attempt {Attempt}, HTTP {StatusCode}.",
-                    attempt, (int?)error.StatusCode);
+                log.LogWarning("Haiku sales-invoice network attempt failed. Attempt {Attempt} of {MaximumAttempts}, HTTP {StatusCode}, elapsed {ElapsedMs}ms.",
+                    attempt, maximumAttempts, (int?)error.StatusCode, attemptTimer.ElapsedMilliseconds);
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested && attempt < maximumAttempts)
+            catch (OperationCanceledException)
             {
-                log.LogWarning("Haiku sales-invoice attempt timed out. Retrying once. Attempt {Attempt}.", attempt);
+                if (ct.IsCancellationRequested) throw;
+                log.LogWarning("Haiku sales-invoice attempt timed out. Attempt {Attempt} of {MaximumAttempts}, elapsed {ElapsedMs}ms.",
+                    attempt, maximumAttempts, attemptTimer.ElapsedMilliseconds);
+                if (attempt == maximumAttempts) throw;
             }
             catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or FormatException)
             {
-                log.LogWarning("Haiku sales-invoice response was unusable. Error type {ErrorType}.", error.GetType().Name);
+                log.LogWarning("Haiku sales-invoice response was unusable. Attempt {Attempt}, error type {ErrorType}, elapsed {ElapsedMs}ms.",
+                    attempt, error.GetType().Name, attemptTimer.ElapsedMilliseconds);
                 return null;
             }
         }

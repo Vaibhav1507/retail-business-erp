@@ -62,6 +62,29 @@ public sealed class AnthropicHaikuClientTests
         Assert.Equal("A-001", result!.Extraction["invoiceNumber"]!.GetValue<string>());
         Assert.Equal(321, result.InputTokens);
         Assert.Equal(45, result.OutputTokens);
+        Assert.Equal("end_turn", result.StopReason);
+        Assert.Equal(4, result.InputBytes);
+        Assert.Equal(8, result.Base64DocumentBytes);
+        Assert.True(result.RequestBodyBytes > result.Base64DocumentBytes);
+    }
+
+    [Fact]
+    public async Task RejectsImageWhoseBase64EncodingExceedsAnthropicPerImageLimitBeforeSending()
+    {
+        var requestCount = 0;
+        var handler = new TestHandler(_ =>
+        {
+            Interlocked.Increment(ref requestCount);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var client = Client(http);
+        var imageBytes = new byte[7_500_001];
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.ExtractAsync("image/jpeg", imageBytes, new JsonObject(), "Read the bill.", CancellationToken.None));
+
+        Assert.Equal(0, requestCount);
     }
 
     [Fact]

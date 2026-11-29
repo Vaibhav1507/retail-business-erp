@@ -1,0 +1,12 @@
+sample_id,cohort,provisional_invoice_reference,provisional_date,provisional_line_count,provisional_grand_total_inr,known_source_observation,label_status,review_note
+S01,Monika Electronics,45x unresolved,2026-11-06,1,17500,"Voltas Beko WM; Rate appears blank; two additional identifier-like strings",provisional,"Invoice number, year, description/model/identifiers need second review"
+S02,Monika Electronics,450 approx,2026-11-06,1,11000,"Description appears to contain electric/Jupiter; identifier string unclear",provisional,"Invoice number and product/model characters need second review"
+S03,Monika Electronics,451,2026-11-07,1,7500,"USHA product; total final digit/mark uncertain",provisional,"Total must be confirmed; do not score until resolved"
+S04,Monika Electronics,452,2026-11-05,1,17400,"LG refrigerator; Rate appears blank",provisional,"Model/serial-like strings need character-level confirmation"
+S05,Monika Electronics,453,2026-11-05,1,15800,"43-inch LED; model text unclear",provisional,"Model text needs second review"
+S06,Monika Electronics,454,2026-11-05,1,17500,"LG washing machine; model/serial-like strings",provisional,"No historical app comparison; keep in image corpus"
+S07,Monika Electronics,455,2026-11-06,2,23000,"LG washing machine 17000; BPL mixer 6000",provisional,"Preserve two physical rows; model/identifier text uncertain"
+S08,Monika Electronics,456,2026-11-06,1,15800,"LG LED; model/serial-like strings",provisional,"No historical app comparison; keep in image corpus"
+S09,Monika Electronics,457,2026-11-06,1,12800,"Voltas Beko washing machine; model/serial-like strings",provisional,"No historical app comparison; keep in image corpus"
+S10,Anil Sports & Stationery,468,unknown,unknown,10020,"Main TOTAL box appears 10020; separate signatory-area note appears 10000",provisional,"Date and physical row count need verification; preserve total and note separately"
+S11,Anil Sports & Stationery,unknown,unknown,approx 10,5000,"Dense stationery rows; Rate column appears blank",provisional,"Invoice reference/date/row count and individual values need second review"
