@@ -143,6 +143,7 @@ public sealed class AnthropicHaikuClient(
                 requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
             throw;
         }
+        using var responseLifetime = response;
         var headersWaitMs = requestTimer.ElapsedMilliseconds;
         var requestId = response.Headers.TryGetValues("request-id", out var requestIds)
             ? requestIds.FirstOrDefault()
@@ -162,7 +163,6 @@ public sealed class AnthropicHaikuClient(
                 "Anthropic Messages response body was not fully read before cancellation. HTTP {StatusCode}, request {RequestId}, headers wait {HeadersWaitMs}ms, body read elapsed {BodyReadElapsedMs}ms, total elapsed {TotalElapsedMs}ms, request token cancelled {RequestTokenCancelled}.",
                 (int)response.StatusCode, requestId, headersWaitMs, responseBodyTimer.ElapsedMilliseconds,
                 requestTimer.ElapsedMilliseconds, cancellationToken.IsCancellationRequested);
-            response.Dispose();
             throw;
         }
         var responseBodyReadMs = responseBodyTimer.ElapsedMilliseconds;
