@@ -11,6 +11,21 @@ namespace Rbos.UnitTests;
 public sealed class SalesInvoiceCaptureContractTests
 {
     [Fact]
+    public void TryGetImageDimensions_ReadsPngAndJpegHeadersWithoutDecoding()
+    {
+        var png = new byte[24];
+        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(png, 0);
+        "IHDR"u8.CopyTo(png.AsSpan(12));
+        png[16] = 0; png[17] = 0; png[18] = 2; png[19] = 88; // 600
+        png[20] = 0; png[21] = 0; png[22] = 3; png[23] = 32; // 800
+
+        var jpeg = new byte[] { 0xff, 0xd8, 0xff, 0xc0, 0x00, 0x07, 0x08, 0x00, 0x30, 0x00, 0x40 };
+
+        Assert.Equal((600, 800), SalesInvoiceCaptureService.TryGetImageDimensions("image/png", png));
+        Assert.Equal((64, 48), SalesInvoiceCaptureService.TryGetImageDimensions("image/jpeg", jpeg));
+        Assert.Null(SalesInvoiceCaptureService.TryGetImageDimensions("application/pdf", png));
+    }
+    [Fact]
     public void SalesInvoiceShadowReaders_ReuseExistingKeysOnlyWhenExplicitlyEnabled()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
