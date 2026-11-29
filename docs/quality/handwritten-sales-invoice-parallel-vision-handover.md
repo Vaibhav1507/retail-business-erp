@@ -221,3 +221,10 @@ Requests to these pinned Gemini 3.x/4 model IDs omit sampling overrides such as 
 - PR #126 exact-head CI passed before merge; PR #127 exact-head CI is required before its merge.
 - A synthetic/redacted live Hydrogen request using the existing key is still required before deployment. Confirm model access, actual account tier, quota and usage in Google AI Studio; a key's existence does not prove Free-tier access.
 - PR #126 is merged. This follow-up changes no production runtime setting, secret or deployment.
+
+
+## Follow-on accuracy programme — 2026-11-29
+
+The user has approved a separate five-phase handwritten sales-invoice accuracy improvement programme. It is documented in [handwritten-sales-invoice-accuracy-programme.md](./handwritten-sales-invoice-accuracy-programme.md), with a continuing execution ledger in [handwritten-sales-invoice-accuracy-handover.md](./handwritten-sales-invoice-accuracy-handover.md). These documents define the follow-on benchmark, image preparation/cropping, prompt/schema and Haiku effort evaluation, deterministic validation, and integrated accuracy/performance acceptance.
+
+This follow-on programme does not silently change the current V2 provider activation, privacy/data-use gates, model pins, synchronous endpoint, editable review, evidence lifecycle or sale-posting boundary. Read the programme alongside this handover before starting a phase. The programme is a later user-approved workstream; it does not authorise provider spend, real-customer-data transmission, production configuration changes, merge or deployment.
