@@ -42,8 +42,18 @@ def inspect_zip(payload: bytes) -> tuple[dict, dict[str, bytes]]:
             raise ValueError("Expected exactly 11 JPEGs and one manifest")
         if any(PurePosixPath(n).name != n or n.startswith(".") for n in names):
             raise ValueError("Unsafe archive path")
-        expected_names = {f"S{i:02d}.jpg" for i in range(1, 12)} | {"manifest.json"}
-        if set(names) != expected_names:
+        image_names = {}
+        for name in names:
+            if name == "manifest.json":
+                continue
+            member = PurePosixPath(name)
+            sample_id = member.stem
+            if member.name != name or name.startswith(".") or sample_id not in EXPECTED or member.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+                raise ValueError(f"Unexpected or unsafe dataset member: {name}")
+            if sample_id in image_names:
+                raise ValueError(f"Duplicate image for {sample_id}")
+            image_names[sample_id] = name
+        if set(image_names) != EXPECTED:
             raise ValueError("Dataset must contain exactly S01-S11 plus manifest.json")
         if sum(x.file_size for x in infos) > MAX_TOTAL:
             raise ValueError("Benchmark bundle expands beyond the permitted size")
@@ -63,25 +73,38 @@ def inspect_zip(payload: bytes) -> tuple[dict, dict[str, bytes]]:
         raise ValueError("Manifest sample IDs must be exactly S01-S11")
     for row in rows:
         sid = row["sample_id"]
-        name = f"{sid}.jpg"
+        name = image_names[sid]
         raw = data.get(name)
         if raw is None or hashlib.sha256(raw).hexdigest() != row.get("sha256"):
             raise ValueError(f"Image hash mismatch for {sid}")
         with Image.open(io.BytesIO(raw)) as image:
             image.verify()
         with Image.open(io.BytesIO(raw)) as image:
-            if image.format != "JPEG" or image.width != row.get("width") or image.height != row.get("height"):
-                raise ValueError(f"Image metadata mismatch for {sid}")
+            image_format = image.format
+            width, height = image.size
+        if image_format not in {"JPEG", "PNG", "WEBP"}:
+            raise ValueError(f"Unsupported image format for {sid}: {image_format}")
+        if width != row.get("width") or height != row.get("height") or len(raw) != row.get("bytes"):
+            raise ValueError(f"Image metadata mismatch for {sid}")
     return manifest, data
 
 def decrypt_to_directory(encrypted_path: Path, output_dir: Path, key_hex: str) -> list[dict]:
     payload = decrypt_bytes(encrypted_path.read_bytes(), key_hex)
     manifest, images = inspect_zip(payload)
     output_dir.mkdir(parents=True, exist_ok=True)
-    for name, raw in images.items():
-        (output_dir / name).write_bytes(raw)
-    return [{"sample_id": r["sample_id"], "width": r["width"], "height": r["height"], "bytes": r["bytes"]}
-            for r in manifest["samples"]]
+    rows = []
+    extensions = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+    for row in manifest["samples"]:
+        sid = row["sample_id"]
+        source_name = next(name for name in images if PurePosixPath(name).stem == sid)
+        raw = images[source_name]
+        with Image.open(io.BytesIO(raw)) as image:
+            image_format = image.format
+        output_name = f"{sid}{extensions[image_format]}"
+        (output_dir / output_name).write_bytes(raw)
+        rows.append({"sample_id": sid, "format": image_format, "width": row["width"],
+                     "height": row["height"], "bytes": len(raw)})
+    return rows
 
 def main() -> None:
     import argparse, os

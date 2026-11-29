@@ -48,12 +48,11 @@ jobs:
           from pathlib import Path
           p = Path("experiments/handwritten-bill-benchmark/private-dataset-v1.enc")
           if not p.exists():
-              print("Encrypted bundle not yet added; owner upload is a documented setup step.")
-          else:
-              data = p.read_bytes()
-              if not data.startswith(b"RBOSBILLENC1"):
-                  raise SystemExit("Dataset bundle is not encrypted with the expected envelope.")
-              print(f"Encrypted dataset envelope present: {len(data)} bytes")
+              raise SystemExit("Encrypted benchmark bundle is missing.")
+          data = p.read_bytes()
+          if not data.startswith(b"RBOSBILLENC1"):
+              raise SystemExit("Dataset bundle is not encrypted with the expected envelope.")
+          print(f"Encrypted dataset envelope present: {len(data)} bytes")
           PY
 
   decrypt-and-verify:
@@ -80,7 +79,7 @@ jobs:
           python experiments/handwritten-bill-benchmark/dataset_crypto.py \
             --encrypted experiments/handwritten-bill-benchmark/private-dataset-v1.enc \
             --output /tmp/rbos-handwritten-bills
-          test "$(find /tmp/rbos-handwritten-bills -maxdepth 1 -type f -name 'S*.jpg' | wc -l)" -eq 11
+          test "$(find /tmp/rbos-handwritten-bills -maxdepth 1 -type f -regextype posix-extended -regex '.*/S[0-9]{2}\.(jpg|jpeg|png|webp)' | wc -l)" -eq 11
       - name: Confirm cleanup
         if: always()
         run: rm -rf /tmp/rbos-handwritten-bills

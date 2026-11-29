@@ -348,3 +348,14 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 7. Run an approved Haiku-primary baseline separately from any fallback-selected outcomes after confirming provider billing/data-use authorization. Do not run the legacy Gemini 3.8 Flash workflow as a substitute.
 
 **Phase 1 status: partially implemented, not complete. Phase 2 remains gated.** CI, owner key setup, independent label review, secure raw-response replay, complete attempt telemetry and live baseline evidence remain outstanding.
+
+
+## Dataset integrity correction — 2026-11-29
+
+- Owner has configured repository Actions secret HANDWRITTEN_BILLS_AES256_KEY (reported by owner; GitHub does not expose secret values for read-back).
+- Cross-verification of the supplied 602,823-byte encrypted bundle succeeded locally using AES-256-GCM authentication. The ZIP contains exactly S01-S11 and a manifest; every image SHA-256, byte length and dimension matches the manifest.
+- The image payloads are WebP, despite the ZIP members being named .jpg. The validator now detects actual image format from bytes, accepts JPEG/PNG/WebP, checks dimensions and byte lengths, and extracts using the correct extension without recompressing source bytes.
+- The encrypted bundle is added to this Phase 1 PR branch as experiments/handwritten-bill-benchmark/private-dataset-v1.enc by reusing the existing ciphertext Git blob; it is not re-encrypted.
+- Local dataset tests: 4 passed, 0 failed. The actual encrypted 11-image bundle was decrypted and verified locally; all 11 are WebP. No image content or key is emitted by test output.
+- GitHub Actions has not been triggered. The owner will run the workflow. GitHub only exposes workflow_dispatch workflows that exist on the default branch, so PR #131 must be merged before manual dispatch.
+- The 11-image pilot remains development-only, labels remain provisional, and there is no accuracy baseline or valid holdout. Phase 1 remains in progress; Phase 2 remains gated.

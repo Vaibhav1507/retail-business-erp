@@ -1,7 +1,8 @@
-import io, json, unittest, zipfile, hashlib
+import io, json, unittest, zipfile, hashlib, tempfile
+from pathlib import Path
 from PIL import Image
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from dataset_crypto import AAD, MAGIC, decrypt_bytes, inspect_zip
+from dataset_crypto import AAD, MAGIC, decrypt_bytes, decrypt_to_directory, inspect_zip
 
 KEY = bytes(range(32))
 KEY_HEX = KEY.hex()
@@ -14,7 +15,7 @@ def fixture():
             sid = f"S{i:02d}"
             img = Image.new("RGB", (32 + i, 48), "white")
             raw_io = io.BytesIO()
-            img.save(raw_io, format="JPEG")
+            img.save(raw_io, format="WEBP" if i % 2 else "JPEG")
             raw = raw_io.getvalue()
             z.writestr(sid + ".jpg", raw)
             rows.append({"sample_id":sid,"file":sid+".jpg","sha256":hashlib.sha256(raw).hexdigest(),
@@ -30,6 +31,17 @@ class DatasetCryptoTests(unittest.TestCase):
         self.assertEqual(11, manifest["sample_count"])
         self.assertEqual(11, len(images))
         self.assertIn("S11.jpg", images)
+
+    def test_extracts_with_actual_image_extension_without_recompressing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            encrypted_path = Path(temp) / "dataset.enc"
+            output = Path(temp) / "images"
+            encrypted_path.write_bytes(fixture())
+            rows = decrypt_to_directory(encrypted_path, output, KEY_HEX)
+            self.assertEqual(11, len(rows))
+            self.assertTrue((output / "S01.webp").is_file())
+            self.assertTrue((output / "S02.jpg").is_file())
+            self.assertEqual("WEBP", rows[0]["format"])
 
     def test_rejects_wrong_key_and_tampering(self):
         encrypted = bytearray(fixture())

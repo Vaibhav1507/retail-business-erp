@@ -4,19 +4,15 @@
 
 The source images are customer invoices. The public repository contains only AES-256-GCM ciphertext. The key is delivered separately and must never be committed.
 
-1. Open Vaibhav1507/retail-business-erp -> Settings -> Secrets and variables -> Actions.
-2. Choose New repository secret.
-3. Name it HANDWRITTEN_BILLS_AES256_KEY.
-4. Paste the 64-character hex key from the separately supplied key file.
-5. Save, then securely delete the downloaded key file. Do not paste it into chat or a GitHub issue.
+The owner has reported that repository secret HANDWRITTEN_BILLS_AES256_KEY is configured. GitHub does not allow reading the secret value back. Never paste the key into chat, issues, PRs or workflow output. Securely delete local key-file copies after confirming the secret was saved.
 
 ## Validate the encrypted bundle
 
-1. Open Actions -> Handwritten sales-bill dataset integrity.
-2. Choose Run workflow on the Phase 1 branch.
-3. Keep verify_encrypted_dataset enabled.
-4. Confirm the run reports 11 sample IDs and dimensions/byte lengths, with no image content.
-5. The workflow makes no model calls and uploads no artifacts.
+1. Merge PR #131 to the repository default branch after reviewing its changes.
+2. Open Actions -> Handwritten sales-bill dataset integrity.
+3. Choose Run workflow and keep verify_encrypted_dataset enabled.
+4. Confirm the run reports all 11 sample IDs, detected formats, dimensions and byte lengths, with no image content.
+5. The workflow makes no model calls and uploads no artifacts. It deletes decrypted files from the ephemeral runner.
 
 ## Local deterministic tests
 
