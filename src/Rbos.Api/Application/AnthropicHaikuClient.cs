@@ -70,7 +70,7 @@ public sealed class AnthropicHaikuClient(
         if (mime is not ("image/jpeg" or "image/png" or "image/webp" or "application/pdf"))
             throw new ArgumentOutOfRangeException(nameof(mime), "Unsupported Anthropic vision media type.");
 
-        var includeOriginalDocument = preparedImages is not { Count: > 0 } || mime == "application/pdf";
+        var includeOriginalDocument = preparedImages is not { Count: > 0 };
         var base64Document = includeOriginalDocument ? Convert.ToBase64String(originalDocument) : "";
         var base64DocumentBytes = Encoding.UTF8.GetByteCount(base64Document);
         if (includeOriginalDocument && mime.StartsWith("image/", StringComparison.Ordinal) &&
@@ -87,22 +87,8 @@ public sealed class AnthropicHaikuClient(
         var content = new JsonArray();
         if (preparedImages is { Count: > 0 })
         {
-            // A PDF remains available as its original document context. Raster uploads use
-            // the EXIF-oriented lossless full-page derivative as the first visual input.
-            if (mime == "application/pdf")
-            {
-                content.Add(new JsonObject
-                {
-                    ["type"] = "document",
-                    ["source"] = new JsonObject
-                    {
-                        ["type"] = "base64",
-                        ["media_type"] = mime,
-                        ["data"] = base64Document
-                    }
-                });
-            }
-
+            // All pages are represented by full-page lossless images plus their regions.
+            // The untouched PDF remains in tenant-scoped evidence storage, not model payloads.
             foreach (var image in preparedImages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
