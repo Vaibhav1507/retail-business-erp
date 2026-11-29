@@ -180,12 +180,13 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
     }
   }
 
-  const field = (name: PinField, label: string) => (
-    <label className={`app-lock-pin-field ${activeField === name ? 'is-active' : ''}`}>
+  const field = (name: PinField, label: string, visuallyHidden = false) => (
+    <label className={`app-lock-pin-field ${activeField === name ? 'is-active' : ''} ${visuallyHidden ? 'app-lock-pin-field-visually-hidden' : ''}`}>
       <span>{label}</span>
       <input
         type="password"
-        inputMode="numeric"
+        inputMode={visuallyHidden ? 'none' : 'numeric'}
+        autoFocus={visuallyHidden}
         pattern="[0-9]*"
         maxLength={4}
         autoComplete="off"
@@ -209,68 +210,41 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
           <p>{changingPin ? 'Confirm your current PIN, then choose a new one.' : verifier ? 'Enter your 4-digit device PIN to continue.' : 'Set a four-digit PIN for the local privacy lock on this browser.'}</p>
         </div>
 
-        {verifier && !changingPin ? (
-          <div className="app-lock-pin-indicators app-lock-pin-indicators-entry" role="group" aria-label={`${pin.length} of 4 PIN digits entered`}>
+        {verifier && !changingPin && (
+          <div className="app-lock-pin-indicators" role="group" aria-label={`${pin.length} of 4 PIN digits entered`}>
             {[0, 1, 2, 3].map(i => (
               <span key={i} className={pin.length > i ? 'is-filled' : ''} aria-hidden="true" />
             ))}
-            <input
-              className="app-lock-pin-input-overlay"
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={4}
-              autoComplete="off"
-              value={pin}
-              onFocus={() => setActiveField('pin')}
-              onKeyDown={handlePinKeyDown}
-              onChange={e => setValueFor('pin', e.target.value)}
-              aria-label="PIN"
-            />
-          </div>
-        ) : (
-          <div className="app-lock-pin-fields">
-            {changingPin ? (
-              <>
-                {field('pin', 'Current PIN')}
-                {field('newPin', 'New four-digit PIN')}
-                {field('confirm', 'Confirm new PIN')}
-              </>
-            ) : (
-              <>
-                {field('pin', 'Create four-digit PIN')}
-                {field('confirm', 'Confirm PIN')}
-              </>
-            )}
           </div>
         )}
+
+        <div className="app-lock-pin-fields">
+          {changingPin ? (
+            <>
+              {field('pin', 'Current PIN')}
+              {field('newPin', 'New four-digit PIN')}
+              {field('confirm', 'Confirm new PIN')}
+            </>
+          ) : verifier ? field('pin', 'PIN', true) : (
+            <>
+              {field('pin', 'Create four-digit PIN')}
+              {field('confirm', 'Confirm PIN')}
+            </>
+          )}
+        </div>
 
         <div className="app-lock-keypad" role="group" aria-label="Numeric PIN keypad">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Clear', '0', 'Backspace'].map(key => (
             <button
               key={key}
               type="button"
-              className={key === 'Backspace' ? 'app-lock-keypad-action app-lock-keypad-backspace' : key === 'Clear' ? 'app-lock-keypad-action' : ''}
+              className={key === 'Clear' || key === 'Backspace' ? 'app-lock-keypad-action' : ''}
               aria-label={key === 'Backspace' ? 'Backspace' : key === 'Clear' ? 'Clear PIN field' : `Digit ${key}`}
+              onPointerDown={event => event.preventDefault()}
               onClick={() => key === 'Clear' ? clearActiveField() : key === 'Backspace' ? backspaceActiveField() : appendDigit(key)}
               disabled={busy}
             >
-              {key === 'Backspace' ? (
-                <svg
-                  className="app-lock-keypad-backspace-icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M20 5H9a2 2 0 0 0-1.6.8L2.5 12l4.9 6.2A2 2 0 0 0 9 19h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" />
-                  <path d="m11 9 6 6m0-6-6 6" />
-                </svg>
-              ) : key}
+              {key === 'Backspace' ? '⌫' : key}
             </button>
           ))}
         </div>
