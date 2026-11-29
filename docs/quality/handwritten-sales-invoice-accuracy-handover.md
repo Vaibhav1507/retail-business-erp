@@ -1,3 +1,24 @@
+## Phase 1 exit decision — accepted and closed (2026-11-29)
+
+**Owner decision:** Phase 1 is closed. The owner explicitly accepts the limitations below for this 11-image pilot and authorises progression to Phase 2. These are recorded as known limitations, not outstanding Phase 1 gates.
+
+### Accepted pilot limitations
+- The cohort is the existing 11 invoices only. It is a pilot sample, not a statistically representative benchmark; there is no untouched holdout and no statistical accuracy claim.
+- The first-pass source-label CSV is a review aid only (203 entries: 80 pending, 81 uncertain, 42 not-present; zero independently verified). No exact-match accuracy score is claimed. This does not block Phase 2's engineering evaluation; any metric requiring verified ground truth must be reported as unavailable.
+- Raw provider responses will not be retained for this pilot. No secure raw-response replay store will be built. Existing privacy-safe metadata/timing telemetry is the evidence boundary.
+- Haiku operational results are recorded separately from fallback selection. No live Gemini/Groq fallback accuracy comparison was performed; the mocked timeout-to-Gemini-fallback contract test passed.
+- S10/S11 authenticated image Messages requests timed out before response headers in the diagnostic runs. The precise cause is unknown; no further paid diagnostics are planned.
+- No production configuration, deployment or migration was changed. No full repository CI run is claimed.
+
+### Phase 1 evidence accepted
+- Encrypted S01-S11 dataset integrity verification passed.
+- The 11-image Haiku-only pilot completed: 9 structured results and 2 timeouts.
+- Focused Anthropic client tests passed 9/9; the mocked second-attempt-timeout to enabled-Gemini-fallback regression passed 1/1; combined focused suite passed 10/10.
+- Privacy-safe request phase timing and request-size/stop-reason telemetry are implemented.
+- First-pass S01-S11 source mapping and label-review draft are recorded in the linked source map and CSV.
+
+**Exit status: CLOSED by owner acceptance of the above limitations.** Phase 2 is authorised to begin. Phase 2 must preserve these caveats: use the 11 existing images; do not invent verified labels or accuracy scores; compare image-input variants on identical samples; report engineering/latency/resource outcomes where ground truth is unavailable. Full-page context must always accompany header, product-table and footer/totals crops. Keep prompt/schema, model/effort, validation, UI, provider order/fallback, accounting and posting unchanged.
+
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
