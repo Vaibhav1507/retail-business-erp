@@ -19,31 +19,39 @@ public sealed class VisionProviderFallbackTests
     }
 
     [Fact]
-    public void SalesInvoiceGeminiModels_UsesSalesSpecificSettingsAndIgnoresItemTagSettings()
+    public void AllExtractionFlows_IgnoreFeatureSpecificModelOverrides()
     {
         var config = Config(
-            ("Gemini:SalesInvoiceModel", "gemini-4-hydrogen"),
-            ("Gemini:SalesInvoiceFallbackModel", "gemini-3.8-flash"),
-            ("Gemini:SalesInvoiceLastResortModel", "gemini-3.5-flash-lite"),
-            ("Gemini:ItemTagModel", "item-tag-only-model"));
+            ("Gemini:SalesInvoiceModel", "sales-only"),
+            ("Gemini:SalesInvoiceFallbackModel", "sales-fallback-only"),
+            ("Gemini:ItemTagModel", "item-tag-only"),
+            ("Gemini:ItemTagFallbackModel", "item-tag-fallback"),
+            ("Gemini:InvoiceModel", "invoice-only"),
+            ("Gemini:InvoiceFallbackModel", "invoice-fallback-only"));
 
-        Assert.Equal(
-            new[] { "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite" },
-            VisionProviderFallback.SalesInvoiceGeminiModels(config));
+        var expected = new[] { "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite" };
+        Assert.Equal(expected, VisionProviderFallback.SalesInvoiceGeminiModels(config));
+        Assert.Equal(expected, VisionProviderFallback.ItemTagGeminiModels(config));
+        Assert.Equal(expected, VisionProviderFallback.InvoiceGeminiModels(config));
+        Assert.Equal(expected, VisionProviderFallback.GeminiModels(config));
     }
 
     [Fact]
-    public void SalesInvoiceGeminiModels_FallsBackToExistingInvoiceSettingsUntilDedicatedSettingsAreSet()
+    public void CentralGeminiModelSettingsOverrideDefaultsForEveryExtractionFlow()
     {
         var config = Config(
-            ("Gemini:InvoiceModel", "invoice-primary"),
-            ("Gemini:InvoiceFallbackModel", "invoice-fallback"),
-            ("Gemini:InvoiceLastResortModel", "invoice-last-resort"),
-            ("Gemini:ItemTagModel", "item-tag-only-model"));
+            ("Gemini:Model", "shared-primary"),
+            ("Gemini:FallbackModel", "shared-fallback"),
+            ("Gemini:LastResortModel", "shared-last-resort"),
+            ("Gemini:SalesInvoiceModel", "ignored-sales-model"),
+            ("Gemini:ItemTagModel", "ignored-item-tag-model"),
+            ("Gemini:InvoiceModel", "ignored-invoice-model"));
 
-        Assert.Equal(
-            new[] { "invoice-primary", "invoice-fallback", "invoice-last-resort" },
-            VisionProviderFallback.SalesInvoiceGeminiModels(config));
+        var expected = new[] { "shared-primary", "shared-fallback", "shared-last-resort" };
+        Assert.Equal("shared-primary", VisionProviderFallback.GetGeminiModel(config));
+        Assert.Equal(expected, VisionProviderFallback.SalesInvoiceGeminiModels(config));
+        Assert.Equal(expected, VisionProviderFallback.ItemTagGeminiModels(config));
+        Assert.Equal(expected, VisionProviderFallback.InvoiceGeminiModels(config));
     }
 
     [Fact]
