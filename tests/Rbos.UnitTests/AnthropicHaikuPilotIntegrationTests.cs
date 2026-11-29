@@ -17,11 +17,12 @@ namespace Rbos.UnitTests;
 /// </summary>
 public sealed class AnthropicHaikuPilotIntegrationTests
 {
-    const decimal SpendCapUsd = 5m;
+    const decimal DefaultSpendCapUsd = 5m;
     const int MaxContextTokens = 1_000_000;
     const int MaxOutputTokens = 8_192;
     const decimal HighTierInputUsdPerMillion = 0.50m;
     const decimal HighTierOutputUsdPerMillion = 2.50m;
+    const decimal RequestReserveUsd = 0.08m;
 
     [Fact]
     [Trait("Category", "AnthropicLiveIntegration")]
@@ -42,11 +43,36 @@ public sealed class AnthropicHaikuPilotIntegrationTests
         Assert.False(string.IsNullOrWhiteSpace(imageDirectory), "The ephemeral decrypted image directory is required.");
         Assert.True(Directory.Exists(imageDirectory), "The decrypted image directory was not created.");
 
+        var requestedIds = (Environment.GetEnvironmentVariable("RBOS_HANDWRITTEN_BILLS_SAMPLE_IDS") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToArray();
+        var timeoutDiagnostic = string.Equals(
+            Environment.GetEnvironmentVariable("RBOS_ENABLE_ANTHROPIC_TIMEOUT_DIAGNOSTIC"),
+            "true", StringComparison.OrdinalIgnoreCase);
+        if (timeoutDiagnostic)
+            Assert.Equal(new[] { "S10", "S11" }, requestedIds);
+
+        var expectedIds = timeoutDiagnostic ? requestedIds : requestedIds.Length == 0
+            ? Enumerable.Range(1, 11).Select(number => $"S{number:00}").ToArray()
+            : requestedIds;
+        Assert.All(expectedIds, id => Assert.Matches(@"^S(?:0[1-9]|1[01])$", id));
+
         var files = Directory.GetFiles(imageDirectory)
             .Where(path => Regex.IsMatch(Path.GetFileName(path), @"^S(?:0[1-9]|1[01])\.(?:jpg|jpeg|png|webp)$", RegexOptions.IgnoreCase))
+            .Where(path => expectedIds.Contains(Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal))
             .OrderBy(path => Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(11, files.Length);
+        Assert.Equal(expectedIds.Length, files.Length);
+        Assert.Equal(expectedIds, files.Select(path => Path.GetFileNameWithoutExtension(path)).ToArray());
+
+        var spendCapUsd = decimal.TryParse(
+            Environment.GetEnvironmentVariable("RBOS_ANTHROPIC_PILOT_SPEND_CAP_USD"),
+            NumberStyles.Number, CultureInfo.InvariantCulture, out var configuredCap)
+            ? configuredCap
+            : DefaultSpendCapUsd;
+        Assert.InRange(spendCapUsd, 0.01m, timeoutDiagnostic ? 1.00m : 5.00m);
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -68,8 +94,9 @@ public sealed class AnthropicHaikuPilotIntegrationTests
         var groqLogger = new PilotLogger<GroqVisionClient>(messages);
 
         using var budgetHandler = new AnthropicSpendGuardHandler(
-            new HttpClientHandler(), SpendCapUsd, MaxContextTokens, MaxOutputTokens,
-            HighTierInputUsdPerMillion, HighTierOutputUsdPerMillion);
+            new HttpClientHandler(), spendCapUsd, MaxContextTokens, MaxOutputTokens,
+            HighTierInputUsdPerMillion, HighTierOutputUsdPerMillion,
+            timeoutDiagnostic ? 4 : 22, RequestReserveUsd);
         using var http = new HttpClient(budgetHandler) { Timeout = TimeSpan.FromSeconds(60) };
         using var groqHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         var haiku = new AnthropicHaikuClient(http, configuration, anthropicLogger);
@@ -91,7 +118,7 @@ public sealed class AnthropicHaikuPilotIntegrationTests
             var sampleId = Path.GetFileNameWithoutExtension(file);
             messages.Clear();
             var requestsBefore = budgetHandler.RequestCount;
-            var spendBefore = budgetHandler.SpentUsd;
+            var reservedBefore = budgetHandler.ReservedUsd;
             var bytes = await File.ReadAllBytesAsync(file);
             var mime = MimeFromExtension(Path.GetExtension(file));
             var dimensions = SalesInvoiceCaptureService.TryGetImageDimensions(mime, bytes);
@@ -131,7 +158,7 @@ public sealed class AnthropicHaikuPilotIntegrationTests
                 if (result.Error is not null || !string.Equals(Text(provider?["name"]), "Anthropic", StringComparison.Ordinal))
                     failed++;
 
-                var perSampleCost = budgetHandler.SpentUsd - spendBefore;
+                var perSampleCost = EstimateCompletedResponseCost(usage);
                 Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
                 {
                     sampleId,
@@ -163,7 +190,8 @@ public sealed class AnthropicHaikuPilotIntegrationTests
                     linesWithAmount = lines.OfType<JsonObject>().Count(line => Present(line["amount"])),
                     warningCount = warnings.Count,
                     reviewIssueCount = issues.Count,
-                    estimatedCostUsd = decimal.Round(perSampleCost, 8)
+                    estimatedCompletedResponseCostUsd = decimal.Round(perSampleCost, 8),
+                    reservedBudgetUsd = decimal.Round(budgetHandler.ReservedUsd - reservedBefore, 8)
                 }));
             }
             catch (Exception error) when (error is not OutOfMemoryException and not OperationCanceledException)
@@ -177,7 +205,7 @@ public sealed class AnthropicHaikuPilotIntegrationTests
                     outcome = "runner_error",
                     errorType = error.GetType().Name,
                     apiRequests = budgetHandler.RequestCount - requestsBefore,
-                    estimatedCostUsd = decimal.Round(budgetHandler.SpentUsd - spendBefore, 8),
+                    reservedBudgetUsd = decimal.Round(budgetHandler.ReservedUsd - reservedBefore, 8),
                     elapsedMs = timer.ElapsedMilliseconds
                 }));
             }
@@ -185,7 +213,7 @@ public sealed class AnthropicHaikuPilotIntegrationTests
 
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
         {
-            eventName = "HAIKU_11_IMAGE_PILOT_TOTAL",
+            eventName = timeoutDiagnostic ? "HAIKU_S10_S11_TIMEOUT_DIAGNOSTIC_TOTAL" : "HAIKU_11_IMAGE_PILOT_TOTAL",
             sampleCount = files.Length,
             processed,
             failed,
@@ -201,16 +229,21 @@ public sealed class AnthropicHaikuPilotIntegrationTests
             averageLatencyMs = processed == 0 ? 0 : totalLatencyMs / processed,
             warningCount = totalWarnings,
             reviewIssueCount = totalReviewIssues,
-            estimatedCostUsd = decimal.Round(budgetHandler.SpentUsd, 8),
-            spendCapUsd = SpendCapUsd,
+            estimatedCompletedResponseCostUsd = decimal.Round(totalInputTokens * 0.10m / 1_000_000m + totalOutputTokens * 0.50m / 1_000_000m, 8),
+            reservedBudgetUsd = decimal.Round(budgetHandler.ReservedUsd, 8),
+            spendCapUsd = spendCapUsd,
             budgetBlockedRequests = budgetHandler.BlockedRequests,
             accuracyScored = false,
             reasonAccuracyNotScored = "Gold labels are still pending independent human verification."
         }));
 
-        Assert.Equal(11, processed);
-        Assert.True(budgetHandler.SpentUsd <= SpendCapUsd, "The live pilot exceeded its authorized spend cap.");
+        Assert.Equal(expectedIds.Length, processed);
+        Assert.True(budgetHandler.ReservedUsd <= spendCapUsd, "The live pilot exceeded its conservative reserved spend cap.");
+        Assert.True(budgetHandler.RequestCount <= (timeoutDiagnostic ? 4 : 22), "The live pilot exceeded its maximum request count.");
     }
+
+    static decimal EstimateCompletedResponseCost(IEnumerable<TokenUsage> usage) =>
+        usage.Sum(item => item.InputTokens * 0.10m / 1_000_000m + item.OutputTokens * 0.50m / 1_000_000m);
 
     static string MimeFromExtension(string extension) => extension.ToLowerInvariant() switch
     {
@@ -283,17 +316,17 @@ public sealed class AnthropicHaikuPilotIntegrationTests
         int maxContextTokens,
         int maxOutputTokens,
         decimal highTierInputUsdPerMillion,
-        decimal highTierOutputUsdPerMillion) : DelegatingHandler(innerHandler)
+        decimal highTierOutputUsdPerMillion,
+        int maximumRequests,
+        decimal requestReserveUsd) : DelegatingHandler(innerHandler)
     {
-        const decimal LowTierInputUsdPerMillion = 0.10m;
-        const decimal LowTierOutputUsdPerMillion = 0.50m;
-
         readonly decimal _maxSingleRequestReserve =
-            (maxContextTokens * highTierInputUsdPerMillion + maxOutputTokens * highTierOutputUsdPerMillion) / 1_000_000m;
+            Math.Max(requestReserveUsd,
+                (100_000m * highTierInputUsdPerMillion + maxOutputTokens * highTierOutputUsdPerMillion) / 1_000_000m);
         readonly object _gate = new();
         public int RequestCount { get; private set; }
         public int BlockedRequests { get; private set; }
-        public decimal SpentUsd { get; private set; }
+        public decimal ReservedUsd { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -306,42 +339,22 @@ public sealed class AnthropicHaikuPilotIntegrationTests
 
             lock (_gate)
             {
-                if (SpentUsd + _maxSingleRequestReserve > spendCapUsd)
+                if (RequestCount >= maximumRequests ||
+                    ReservedUsd + _maxSingleRequestReserve > spendCapUsd)
                 {
                     BlockedRequests++;
                     throw new PilotSpendCapReachedException();
                 }
+
+                // Reserve before dispatch and never release on timeout: Anthropic may still
+                // have processed a request after the client-side cancellation.
                 RequestCount++;
+                ReservedUsd += _maxSingleRequestReserve;
             }
 
-            var response = await base.SendAsync(request, cancellationToken);
-            var content = response.Content;
-            var body = await content.ReadAsByteArrayAsync(cancellationToken);
-            if ((int)response.StatusCode is >= 200 and <= 299)
-            {
-                try
-                {
-                    var root = JsonNode.Parse(body);
-                    var input = root?["usage"]?["input_tokens"]?.GetValue<int>() ?? 0;
-                    var output = root?["usage"]?["output_tokens"]?.GetValue<int>() ?? 0;
-                    var highTier = input > 100_000;
-                    var inputRate = highTier ? highTierInputUsdPerMillion : LowTierInputUsdPerMillion;
-                    var outputRate = highTier ? highTierOutputUsdPerMillion : LowTierOutputUsdPerMillion;
-                    var cost = (input * inputRate + output * outputRate) / 1_000_000m;
-                    lock (_gate) SpentUsd += cost;
-                }
-                catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException or FormatException)
-                {
-                    lock (_gate) SpentUsd += _maxSingleRequestReserve;
-                }
-            }
-
-            var replacement = new ByteArrayContent(body);
-            foreach (var header in content.Headers)
-                replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            response.Content = replacement;
-            content.Dispose();
-            return response;
+            // Do not buffer/consume the body here. The real Anthropic client must own
+            // ResponseHeadersRead and body-read timing so this guard cannot distort it.
+            return await base.SendAsync(request, cancellationToken);
         }
 
         static async Task<string?> RequestProperty(HttpRequestMessage request, string property, CancellationToken ct)
