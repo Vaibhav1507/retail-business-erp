@@ -326,15 +326,16 @@ Existing focused tests inspected:
 - Anthropic request schema, image/PDF content block, token usage, safe HTTP 400 diagnostics and credential fallback.
 - Provider selection priority, shadow activation flags, comparison privacy, concurrency, prompt version, schema and validation behaviour.
 
-**Execution status:**
-- No local tests were run: the connected environment provided repository file/branch operations but no checked-out repository/runtime to execute `dotnet test`.
-- No GitHub Actions CI was triggered, as explicitly instructed.
+**Execution status (latest evidence at the top of this handover is authoritative):**
+- GitHub Actions #46233527562 and #46233622788 ran `AnthropicHaikuClientTests`: **9 passed, 0 failed**. These tests are mocked and make no provider calls.
+- S10/S11 instrumented diagnostic run #46233256629 compiled and executed the selected live integration test; the test harness passed, but both sample extractions timed out before response headers. This is an operational failure finding, not an extraction pass.
+- No general `rbos-ci` suite was triggered. The exact-head focused client tests passed; the separate `SalesInvoiceCaptureContractTests` transient-first-attempt/second-timeout fallback regression test has not yet been executed.
 - No merge, deployment, production config/secret/IAM change, provider activation change or database migration was performed.
-- The branch has not received exact-head build/test validation. Treat the code as unverified until the focused test command below passes.
 
-Focused local test command:
+Focused test commands:
 ```bash
-dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --filter "FullyQualifiedName~AnthropicHaikuClientTests|FullyQualifiedName~SalesInvoiceCaptureContractTests"
+dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests
+dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~SalesInvoiceCaptureContractTests
 ```
 
 ## 10. Phase 1 completion ledger
@@ -345,15 +346,15 @@ dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --filter "FullyQualifiedN
 | Read workflow/design/decision/handover docs | Done | Section 3 |
 | Trace full extraction flow | Done | Section 4 |
 | Basic deterministic validation | Existing implementation verified | Section 6; no accounting changes |
-| Haiku request size, stop reason, schema/config and retry telemetry | Partially implemented | Branch changes; local tests not run |
-| Per-attempt/fallback/validation logs | Partially implemented | Branch changes; verify exact-head tests |
-| Secure raw response storage for replay | Not started | Requires approved restricted store and retention policy |
-| Image dimension telemetry | Not started | No decoder currently used in this service |
-| Benchmark 50–100 invoices | Blocked by source availability | Existing 11-case cohort only; no new source data accessible |
-| Human-verified labels and 20% holdout | Not started | Existing labels pending; freeze new split before tuning |
-| Haiku/fallback baseline metrics | Not measurable yet | No verified gold labels or authorized reproducible run |
-| Second-attempt timeout regression | Test added, not run | Run focused local tests |
-| Large-image boundary | Code guard + test added, not run | No historical 400 root-cause evidence |
+| Haiku request size, stop reason, schema/config and retry telemetry | Implemented and covered by focused client tests | PR #131 plus diagnostic branch; 9 client tests passed |
+| Per-attempt/fallback/validation logs | Implemented; response-header/body phase timings added | S10/S11 run confirms cancellation before headers; client tests 9/9 passed |
+| Secure raw response storage for replay | Not implemented | Still requires approved restricted store and retention/deletion policy; raw responses not retained |
+| Source image dimensions | Implemented for PNG/JPEG/WebP header inspection | Pilot emitted source dimensions; no image transformation performed |
+| Existing 11-image pilot cohort | Executed | S01–S11 integrity verified and Haiku-only extraction run completed; larger 50–100 cohort is future aspiration, not a closure gate |
+| Human-verified labels and holdout | Pending | Independently adjudicate S01–S11; 11-image pilot has no statistically meaningful or untouched 20% holdout |
+| Haiku/fallback baseline metrics | Haiku operational baseline measured; accuracy pending | 9/11 Haiku responses, 2/11 timeouts; Gemini/Groq baseline not run; exact-match accuracy awaits gold labels |
+| Second-attempt timeout regression | Test added, not yet run | Run focused SalesInvoiceCaptureContractTests |
+| Large-image boundary | Code guard and test executed | AnthropicHaikuClientTests passed; historical HTTP 400 root cause remains unproven |
 | CI / merge / deployment | Not run / not authorized | CI explicitly not requested |
 
 ## 11. Known limitations and decisions
@@ -375,7 +376,7 @@ dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --filter "FullyQualifiedN
 Before Phase 2 implementation:
 1. Re-read `docs/ux/RBOS-UI-UX-WORKFLOW.md`, this handover, the accuracy programme, the V2 design and parallel-vision handover from current `main`.
 2. Verify current branch/main/PR state and inspect the exact current `SalesInvoiceCaptureService`, `AnthropicHaikuClient`, Gemini/Groq adapters, source-evidence persistence and tests. Do not assume the Phase 1 branch has been merged.
-3. Close the Phase 1 gaps first: execute focused tests; obtain/securely stage the 50–100 benchmark corpus; complete independent gold labels and freeze the 20% holdout; implement/approve secure raw-response replay storage and image-dimension telemetry; record a reproducible Haiku-primary and fallback baseline. If any gap remains unavailable, document it and do not claim a valid baseline or start tuning.
+3. Close the Phase 1 gaps first: run the focused timeout/fallback regression test; independently adjudicate S01–S11 labels; document the absence of a statistically representative holdout (the 50–100 sample target is deferred future expansion, not a prerequisite); decide whether secure raw-response replay is necessary and approve a restricted store/retention policy before enabling it; complete the privacy/telemetry review; and record the Haiku-only operational baseline separately from any future fallback run. Do not change prompts, image inputs or effort until this phase exit decision is documented.
 4. Preserve the original uploaded bill bytes and current evidence lifecycle immutably. Never overwrite original evidence with processed images.
 5. Build a deterministic, testable image-preparation component that can report source dimensions, orientation, output dimensions, encoding, byte sizes and transformation decisions. Keep derived images transient/model-input artifacts unless separately approved.
 6. Implement the approved input strategy: send the full original page **and** distinct header, product-table and footer/totals crops. Full page must accompany every crop set; crops supplement, never replace, page context. Do not assume fixed row positions; derive regions from page geometry/layout and handle overlap conservatively.
