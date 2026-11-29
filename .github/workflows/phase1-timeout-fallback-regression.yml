@@ -1,0 +1,30 @@
+name: Phase 1 Haiku timeout fallback regression test
+
+on:
+  push:
+    branches:
+      - experiment/phase1-phase1-close-nonpaid-checks-20261129
+    paths:
+      - ".github/workflows/phase1-timeout-fallback-regression.yml"
+      - "tests/Rbos.UnitTests/SalesInvoiceCaptureContractTests.cs"
+      - "src/Rbos.Api/Application/SalesInvoiceCaptureService.cs"
+      - "src/Rbos.Api/Application/AnthropicHaikuClient.cs"
+
+permissions:
+  contents: read
+
+jobs:
+  focused-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Run mocked second-attempt timeout and Gemini fallback regression
+        run: |
+          dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj \
+            --configuration Release \
+            --filter FullyQualifiedName~HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback \
+            --logger "console;verbosity=normal"
