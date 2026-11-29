@@ -12,6 +12,34 @@
 
 > **Current checkpoint supersedes older execution-state statements below.** Earlier sections are retained as design/history unless explicitly updated. In particular, the S01–S11 source archive is now in the repository as encrypted ciphertext and the real Haiku-only pilot has run. Do not use the old “no source archive accessible/no provider call/no test execution” checkpoint as the current state.
 
+## Latest S10/S11 timeout diagnostic — 2026-11-29
+
+**Current diagnostic branch:** `experiment/phase1-s10-s11-timeout-diagnostic-logs-20261129`  
+**Instrumented run:** [GitHub Actions #46233256629](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233256629) — success (diagnostic harness + cleanup)  
+**Initial rerun:** [GitHub Actions #46233039329](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46233039329) — success (diagnostic harness + cleanup; phase events were not emitted by the first version of the runner)
+
+- Only S10 and S11 were processed. Haiku 5.5 was the sole provider; `sales-invoice-vision-v2` and `sales-invoice-schema-v1` were unchanged; the existing two-attempt/12-second retry and 25-second total provider budget were retained. Gemini/Groq were disabled.
+- Across the two reruns, 8 Anthropic request attempts were dispatched (4 per run). Each run's harness completed successfully and removed decrypted files from ephemeral runner storage.
+- The instrumented run emitted the following safe phase events. Every attempt was cancelled before response headers were received:
+
+| Sample | Attempt | Elapsed | Result |
+|---|---:|---:|---|
+| S10 | 1 | 11,901 ms | Cancelled before response headers |
+| S10 | 2 | 12,002 ms | Cancelled before response headers |
+| S11 | 1 | 11,998 ms | Cancelled before response headers |
+| S11 | 2 | 11,998 ms | Cancelled before response headers |
+
+- There were no HTTP status codes, Anthropic request IDs, response bodies or returned token usage on any of the four instrumented attempts. No body-read or structured-JSON parsing stage was reached. This is stronger than the earlier generic timeout finding, but it does not identify which sub-stage inside `HttpClient.SendAsync` consumed the time.
+- The pre-header interval still combines DNS, TCP connect, TLS handshake, request upload and network/intermediary/Anthropic server wait. Do not infer Anthropic server slowness, a 400 response or image-dimension causality without more evidence.
+- The first diagnostic run reserved US$0.32 (4 × US$0.08); the second reserved US$0.32 (4 × US$0.08). **Cumulative reserved exposure: US$0.64 of the approved additional US$1.00.** Both run-level caps held and zero requests were blocked. These are conservative reservations, not confirmed provider charges. Actual charges are unknown because the API returned no usage for the cancelled attempts.
+- The first diagnostic harness had a reporting defect: it retained phase log messages in memory but did not print them. The second run corrected this and also changed the spend guard not to buffer/consume the response body, so the measured header wait is not distorted by the guard.
+- The integration runner reported `Test Run Successful` in both workflows because the two selected samples completed the harness, reserved budget remained under cap and cleanup passed. Both sample extractions still failed with `timeout` and provider `None`; this is not an extraction or accuracy pass.
+- Both one-use push triggers were disabled after their respective runs; future executions require manual confirmation. No further paid call is planned or authorised by this diagnostic result.
+
+### Diagnostic decision
+
+The repeatable failure is **before response headers**. The next reliability step is a no-cost network-path diagnostic from the same hosted runner (DNS resolution, TCP connect and TLS handshake to the Anthropic API host), with no authenticated Messages request. If those timings are normal, request upload/intermediary/server wait remains the unresolved portion. Do not change provider, image preprocessing, prompt/schema or retry policy based only on this evidence.
+
 ## Latest Phase 1 execution — 2026-11-29
 
 ### What actually ran
@@ -60,7 +88,7 @@ The pilot branch now adds privacy-safe timing around the direct Anthropic HTTP e
 
 Focused unit tests were added for cancellation before headers, pre-header network failure without exception-message leakage, and timing metadata on successful responses. The tests are **not yet executed**. This environment has no .NET SDK and cannot reach GitHub to check out the repository; no CI workflow was triggered, in line with the RBOS instruction that the owner checks CI unless explicitly asked to run it.
 
-The new instrumentation can establish whether a future S10/S11 diagnostic attempt spends its bounded time before headers or during response-body reading. It cannot independently split DNS, TCP/TLS setup, request upload and Anthropic server processing within HttpClient.SendAsync. The original S10/S11 timeouts therefore remain unexplained until the instrumented path is executed. No additional paid provider request was made.
+The new instrumentation was executed in the two diagnostic workflows listed above. It established that all four attempts were cancelled before response headers. It cannot independently split DNS, TCP/TLS setup, request upload and intermediary/Anthropic server wait within HttpClient.SendAsync. The original failure is therefore narrowed to the pre-header phase but not fully attributed.
 
 **Code changes on this branch:** `src/Rbos.Api/Application/AnthropicHaikuClient.cs`, `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`.
 **Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
@@ -68,9 +96,9 @@ The new instrumentation can establish whether a future S10/S11 diagnostic attemp
 
 - Added privacy-safe pre-header and response-body timing/classification in AnthropicHaikuClient and focused tests for cancellation before headers, transport failure before headers and successful response timing.
 - Changed files: `src/Rbos.Api/Application/AnthropicHaikuClient.cs` and `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`; result and execution ledger also updated.
-- Test execution is pending. `dotnet` is not installed in this execution container, and a source checkout could not be completed because outbound DNS to GitHub is unavailable. No CI was triggered. Do not claim the new tests passed.
+- The code compiled and the S10/S11 diagnostic integration test passed as a harness test in run #46233256629. The focused `AnthropicHaikuClientTests` unit tests are still pending; do not claim those passed. No general `rbos-ci` workflow was triggered.
 - Owner-side focused test command: `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
-- No new Anthropic calls were made after the original pilot. No model spend, production config changes, PR, merge or deployment resulted from this diagnostic instrumentation step.
+- Two explicit S10/S11 diagnostic runs were made after the original pilot (8 request attempts total); US$0.64 cumulative budget was reserved, actual provider charge is unknown because no usage was returned. No production config changes, merge or deployment resulted.
 
 ### Source-label review checkpoint — 2026-11-29
 
@@ -81,11 +109,11 @@ Visual review confirms the important adjudication points already flagged in the 
 Customer names, mobile numbers and addresses are not copied into the review notes. The gold-label CSV remains pending; uncertainty is not converted into an estimated or inferred value.
 ### Phase 1 issues and exit status
 
-1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. Two request attempts per affected sample were dispatched by the client, but client-side cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
+1. **Reliability finding:** S10/S11 each reproduced two timeouts. The new trace confirms all four instrumented attempts were cancelled before response headers after approximately 12 seconds. This rules out response-body parsing/JSON schema as the failure stage, but cannot distinguish DNS/TCP/TLS, upload, intermediary or server wait. No HTTP status, request ID or token usage was returned. Do not infer a 400 or provider-side cause.
 2. **Gold labels:** all 11 remain pending. Independently transcribe all fields and physical rows, adjudicating S03's date/total and S10/S11 row counts and numeric values. Keep genuinely ambiguous/unreadable fields out of exact-match scoring. Do not use model output as ground truth.
 3. **Accuracy:** not scoreable. The 11-image cohort is the user-approved pilot, not statistically representative and not a holdout. The programme's 50–100 target remains aspirational for future statistical confidence; it is not a prerequisite for running this existing pilot.
 4. **Secure replay:** no access-controlled raw-response replay store, audit/retention controls or verified deletion workflow exists. Raw model outputs were not retained. Do not introduce raw response logging or CI artifacts as a shortcut.
-5. **Telemetry/cost:** this pilot recorded successful-response token usage and a run cost estimate. Timeouts have no returned token usage; their actual charge cannot be confirmed by response data. The runner's per-request conservative reserve enforced the US$5 ceiling.
+5. **Telemetry/cost:** the 11-image pilot recorded successful-response token usage. The two S10/S11 diagnostic reruns reserved US$0.64 cumulatively against the approved additional US$1.00 cap; no usage was returned for the eight timed-out attempts, so actual charges are unknown.
 6. **Current decision:** Phase 1 remains **in progress**. Do not start Phase 2 until the timeout investigation, independent label adjudication, telemetry/privacy review and Phase 1 exit decision are documented.
 
 ### Next concrete actions
