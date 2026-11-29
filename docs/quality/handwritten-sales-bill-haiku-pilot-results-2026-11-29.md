@@ -119,7 +119,7 @@ This proves the client did not reach response headers within the 12-second attem
 
 ### Conclusion
 
-S10/S11 have a repeatable pre-response-header timeout under the current network/request path and 12-second attempt budget. Increasing timeouts or changing models is not yet justified. The next no-spend diagnostic should measure DNS resolution, TCP connect and TLS establishment on the GitHub runner (or another controlled runner) to narrow the pre-header interval. If those stages are fast, the remaining interval is request upload/intermediary/Anthropic response wait; obtain provider-side request tracing only if an Anthropic request ID becomes available. No additional paid model call is authorised by these results.
+S10/S11 have a repeatable pre-response-header timeout under the current authenticated image Messages path and 12-second attempt budget. Increasing timeouts or changing models is not yet justified. The no-cost runner probes show DNS/TCP/TLS establishment and a synthetic unauthenticated POST are fast, but do not reproduce a valid authenticated image request. The remaining delay is therefore specific to that request path; without a response header/request ID, it cannot be split further into image-specific upload, intermediary or provider-side wait. No additional paid model call is authorised by these results.
 
 
 ## No-cost network and focused unit-test follow-up — 2026-11-29
