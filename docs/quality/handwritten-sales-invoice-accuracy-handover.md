@@ -304,3 +304,10 @@ The remaining evidence gates are:
 6. Replace or revise the legacy 11-sample benchmark workflow only after the dataset and provider-account gates are satisfied. Capture a reproducible Haiku-primary baseline separately from any fallback-selected results.
 
 Do not claim accuracy, reliability closure or Phase 1 completion until those gates have evidence.
+
+
+### Source image receipt update — 2026-11-29
+
+The owner supplied the final missing image for the current 11-bill batch. The complete batch is now visually available in this conversation and maps to the existing IDs S01–S11; no new IDs are created. The final upload is S10 / ANIL-002 (bill no. 468), not a twelfth sample. Its printed TOTAL box appears to show ₹10,020; the separate handwritten ₹10,000 note near the signatory is a different source region and must not overwrite the total. The item table is dense and soft-focused; source row count, verbatim descriptions, quantities, rates and line amounts remain pending human transcription/adjudication.
+
+The 11 images are sufficient to start a **small preliminary development-batch review**. They are not sufficient for a statistically reliable benchmark or the originally planned untouched 20% holdout. Treat any single-review transcription as provisional, exclude uncertain fields from exact-match scoring, and expand the corpus when further invoices become available. The photos remain outside Git and must be placed in an approved private store before repeatable automated benchmark runs or provider replay.
