@@ -311,3 +311,40 @@ Do not claim accuracy, reliability closure or Phase 1 completion until those gat
 The owner supplied the final missing image for the current 11-bill batch. The complete batch is now visually available in this conversation and maps to the existing IDs S01–S11; no new IDs are created. The final upload is S10 / ANIL-002 (bill no. 468), not a twelfth sample. Its printed TOTAL box appears to show ₹10,020; the separate handwritten ₹10,000 note near the signatory is a different source region and must not overwrite the total. The item table is dense and soft-focused; source row count, verbatim descriptions, quantities, rates and line amounts remain pending human transcription/adjudication.
 
 The 11 images are sufficient to start a **small preliminary development-batch review**. They are not sufficient for a statistically reliable benchmark or the originally planned untouched 20% holdout. Treat any single-review transcription as provisional, exclude uncertain fields from exact-match scoring, and expand the corpus when further invoices become available. The photos remain outside Git and must be placed in an approved private store before repeatable automated benchmark runs or provider replay.
+
+
+## Phase 1 execution checkpoint — 2026-11-29
+
+### 11-image pilot corpus
+
+- All 11 source image bytes are available in the current execution container and mapped to stable IDs S01-S11: nine Monika Electronics and two Anil Sports & Stationery.
+- The source images were not uploaded to Git in plaintext. The GitHub repository is confirmed **public**. An AES-256-GCM encrypted bundle and a separate key file have been created in the current execution workspace. The bundle is available to the owner as a downloadable file; the GitHub connector cannot upload binary files or set repository Actions secrets. The ciphertext still needs to be added at `experiments/handwritten-bill-benchmark/private-dataset-v1.enc`, and its 64-character hex key must be saved as repository Actions secret `HANDWRITTEN_BILLS_AES256_KEY`.
+- Added crypto/decryption/integrity code, three unit tests, pinned dataset dependencies, PR code-test workflow and manual decrypt/verify workflow. The workflow does not call Anthropic/Gemini/Groq, does not upload artifacts and prints only sample IDs/dimensions/byte lengths.
+- Local deterministic tests were run with Python 3.12 environment and the pinned dependency versions available in the execution environment: `python -m unittest -v` — 3 passed, 0 failed. The first run exposed a test assertion-message mismatch; corrected it and reran successfully. This is local Python validation, not GitHub Actions CI.
+- Dataset encryption key is stored only in a separate local file and is not in Git. The owner must upload the encrypted bundle and configure the Actions secret before the manual integrity workflow can pass.
+- As repository visibility is public, ciphertext is public. Confidentiality depends on the randomly generated 256-bit key remaining secret. Deleting the ciphertext from the latest tree does not remove it from Git history; key destruction provides cryptographic erasure.
+
+### Benchmark labels and cohort reconciliation
+
+- Added a provisional initial-label draft for S01-S11. It contains no customer name, phone, address or GSTIN. It is explicitly not gold truth and must not be scored until independent review/adjudication.
+- Corrected S03 provisional amount from the register's obvious 750 typo to 7500, retaining an uncertainty note.
+- Reconciled S06-S09: these are included in the 11-image pilot dataset. Their earlier exclusion was from the historical seven-case app-output comparison only; no historic app output exists for them. They remain in the pilot dataset and are not falsely marked excluded from all evaluation.
+- S10 / ANIL-002: main TOTAL box provisionally ₹10,020; separate signatory-area note provisionally ₹10,000. Keep these distinct. S10 and S11 item-level labels remain incomplete.
+
+### Current extraction architecture and provider safety
+
+- Current V2 source-of-truth is Haiku 5.5 primary, with Gemini 4 Hydrogen and Groq Qwen 3.8 27B parallel shadow readers behind explicit flags; no production flags are changed by this work.
+- Real customer bills must not be sent to Gemini Free Tier; V2 requires approved paid data-use terms. Groq requires account-level Zero Data Retention before real customer invoices. The legacy Haiku-vs-Gemini runner still targets Gemini 3.8 Flash sequentially and can make up to 22 requests; it is not the current architecture and was not run.
+- No provider call or new spend was made. A Haiku-primary / fallback baseline is therefore still unmeasured. The existing synthetic Haiku smoke recorded in the V2 handover is not a real handwritten-bill accuracy baseline.
+
+### Remaining Phase 1 exit gates
+
+1. Owner adds the encrypted bundle to the feature branch at the documented path and saves the key as Actions secret; then manually runs the dataset integrity workflow.
+2. Open the PR and review exact-head GitHub Actions CI; fix any code/build/test failures.
+3. Obtain a second human label review/adjudication. In particular resolve S03 total, header dates/references, all S10/S11 row counts/values and ambiguous product/model/identifier text.
+4. Add enough representative invoices to reach 50-100 before claiming a robust benchmark or creating the stratified untouched 20% holdout. The current 11 are a pilot development batch only.
+5. Approve an explicit retention/deletion policy and implement encrypted, access-controlled raw-response replay storage. No raw model response persistence is enabled.
+6. Complete image-dimension and full per-attempt telemetry correlation for Gemini/Groq, including effective config, usage, request IDs, status, retries, timing, selected provider and validation outcome.
+7. Run an approved Haiku-primary baseline separately from any fallback-selected outcomes after confirming provider billing/data-use authorization. Do not run the legacy Gemini 3.8 Flash workflow as a substitute.
+
+**Phase 1 status: partially implemented, not complete. Phase 2 remains gated.** CI, owner key setup, independent label review, secure raw-response replay, complete attempt telemetry and live baseline evidence remain outstanding.
