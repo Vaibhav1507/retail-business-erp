@@ -69,6 +69,25 @@ public sealed class AnthropicHaikuClientTests
     }
 
     [Fact]
+    public async Task RejectsImageWhoseBase64EncodingExceedsAnthropicPerImageLimitBeforeSending()
+    {
+        var requestCount = 0;
+        var handler = new TestHandler(_ =>
+        {
+            Interlocked.Increment(ref requestCount);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var client = Client(http);
+        var imageBytes = new byte[7_500_001];
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.ExtractAsync("image/jpeg", imageBytes, new JsonObject(), "Read the bill.", CancellationToken.None));
+
+        Assert.Equal(0, requestCount);
+    }
+
+    [Fact]
     public async Task Sends_pdf_as_a_document_block_without_image_mime_rewriting()
     {
         HttpRequestMessage? sent = null;
