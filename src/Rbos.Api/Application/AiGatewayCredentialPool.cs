@@ -123,7 +123,7 @@ public sealed class AiGatewayCredentialPool
     public static string DefaultModel(AiProviderKind provider, AiCapability capability) =>
         (provider, capability) switch
         {
-            (AiProviderKind.Gemini, _) => "gemini-3.5-flash",
+            (AiProviderKind.Gemini, _) => VisionProviderFallback.DefaultGeminiModel,
             (AiProviderKind.Groq, AiCapability.AudioTranscription) => "whisper-large-v3-turbo",
             (AiProviderKind.Groq, _) => "qwen/qwen3.8-27b",
             _ => "default"
