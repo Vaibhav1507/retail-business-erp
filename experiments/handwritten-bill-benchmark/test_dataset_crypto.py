@@ -47,7 +47,7 @@ class DatasetCryptoTests(unittest.TestCase):
             z.writestr("manifest.json", "{}")
         nonce = bytes(range(12))
         encrypted = MAGIC + nonce + AESGCM(KEY).encrypt(nonce, payload.getvalue(), AAD)
-        with self.assertRaisesRegex(ValueError, "exactly S01-S11"):
+        with self.assertRaisesRegex(ValueError, "Expected exactly 11 JPEGs"):
             inspect_zip(decrypt_bytes(encrypted, KEY_HEX))
 
 if __name__ == "__main__":
