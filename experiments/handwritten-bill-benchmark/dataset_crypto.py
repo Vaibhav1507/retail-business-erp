@@ -39,7 +39,7 @@ def inspect_zip(payload: bytes) -> tuple[dict, dict[str, bytes]]:
         infos = [x for x in archive.infolist() if not x.is_dir()]
         names = [x.filename for x in infos]
         if len(names) != 12 or len(set(names)) != 12:
-            raise ValueError("Expected exactly 11 JPEGs and one manifest")
+            raise ValueError("Expected exactly 11 images and one manifest")
         if any(PurePosixPath(n).name != n or n.startswith(".") for n in names):
             raise ValueError("Unsafe archive path")
         image_names = {}
