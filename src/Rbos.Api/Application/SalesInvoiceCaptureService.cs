@@ -183,7 +183,7 @@ public sealed class SalesInvoiceCaptureService(
             var budgetToken = requestBudget.Token;
             var providerTimer = Stopwatch.StartNew();
 
-            // All enabled readers receive the same untouched source image concurrently.
+            // Readers receive the same prepared visual evidence derived from the untouched upload.
             // Shadow readers never receive Haiku's answer and never influence its extraction.
             var geminiKey = GetSalesInvoiceGeminiShadowApiKey(cfg);
             var geminiModel = VisionProviderFallback.GetGeminiModel(cfg);
