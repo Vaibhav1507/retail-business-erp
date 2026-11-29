@@ -24,7 +24,7 @@
 | Samples attempted / processed | 11 / 11 |
 | Haiku extraction completed | 9 / 11 |
 | Haiku timeout after both attempts | 2 / 11 |
-| Anthropic API requests | 13 |
+| Anthropic request attempts dispatched by the client | 13 (9 completed responses; 4 timed out) |
 | Attempts / retries | 13 / 2 |
 | Input tokens | 52,749 |
 | Output tokens | 14,762 |
@@ -36,7 +36,7 @@
 | Requests blocked by spend guard | 0 |
 | Dataset cleanup step | Passed |
 
-The cost estimate uses returned Anthropic token usage for completed responses: 52,749 input tokens × US$0.10/MTok plus 14,762 output tokens × US$0.50/MTok = US$0.0126559. These are Anthropic's published Haiku 5.5 rates for prompts up to 100,000 tokens ([official pricing](https://platform.claude.com/docs/en/about-claude/pricing); [model overview](https://platform.claude.com/docs/en/models/haiku-5-5/overview)). The four timed-out requests returned no usage data, so their actual charge cannot be established from this run's response data. They are not counted as zero-cost proof.
+The cost estimate uses returned Anthropic token usage for completed responses: 52,749 input tokens × US$0.10/MTok plus 14,762 output tokens × US$0.50/MTok = US$0.0126559. These are Anthropic's published Haiku 5.5 rates for prompts up to 100,000 tokens ([official pricing](https://platform.claude.com/docs/en/about-claude/pricing); [model overview](https://platform.claude.com/docs/en/models/haiku-5-5/overview)). The four timed-out request attempts returned no usage data, so their actual charge cannot be established from this run's response data. They are not counted as zero-cost proof.
 
 All nine successful extractions returned an editable `NeedsAttention` draft. That is not a test failure; review is expected. Two samples returned no extraction because both bounded attempts timed out.
 
