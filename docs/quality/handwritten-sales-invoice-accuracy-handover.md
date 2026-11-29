@@ -6,6 +6,7 @@
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
 **Latest pilot branch:** `experiment/phase1-haiku-11-image-run-20261129`  
+**Latest branch head:** `541aad427602d24271091eb3f1816b5534f1ec91`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
@@ -63,6 +64,14 @@ The new instrumentation can establish whether a future S10/S11 diagnostic attemp
 
 **Code changes on this branch:** `src/Rbos.Api/Application/AnthropicHaikuClient.cs`, `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`.
 **Test command for the owner:** `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
+### Current branch validation checkpoint — 2026-11-29
+
+- Added privacy-safe pre-header and response-body timing/classification in AnthropicHaikuClient and focused tests for cancellation before headers, transport failure before headers and successful response timing.
+- Changed files: `src/Rbos.Api/Application/AnthropicHaikuClient.cs` and `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs`; result and execution ledger also updated.
+- Test execution is pending. `dotnet` is not installed in this execution container, and a source checkout could not be completed because outbound DNS to GitHub is unavailable. No CI was triggered. Do not claim the new tests passed.
+- Owner-side focused test command: `dotnet test tests/Rbos.UnitTests/Rbos.UnitTests.csproj --configuration Release --filter FullyQualifiedName~AnthropicHaikuClientTests`.
+- No new Anthropic calls were made after the original pilot. No model spend, production config changes, PR, merge or deployment resulted from this diagnostic instrumentation step.
+
 ### Source-label review checkpoint — 2026-11-29
 
 The original eleven photos are available in the current conversation workspace and have been visually re-opened for a first-pass review. This is not a second human review and does not create gold labels. The encrypted benchmark manifest uses opaque S01-S11 filenames; the original camera filenames are not embedded in the manifest mapping exposed to this execution. Because the source-to-sample mapping has not been independently reconciled end-to-end, do not copy visual readings from camera filenames into the gold-label CSV as verified values.
