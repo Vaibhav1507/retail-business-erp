@@ -44,7 +44,7 @@
 
 - Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
 - No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
-- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. Prepared images are bounded to 7.5 MB each and 12 MiB total; PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. Prepared images are bounded to 7.5 MB each; the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
 - If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
 - No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
 
