@@ -481,3 +481,15 @@ A focused visual-only correction is being prepared on `ux/generate-invoice-app-s
 - Preserve the synchronous `#/sell/bill` workflow and all customer, import/review, Chat, GST, stock, payment, offline and posting behaviour.
 
 The authoritative scope and acceptance criteria are in [Generate Invoice shared header and density alignment](./generate-invoice-header-density-alignment.md). This is a CSS-only change; no backend, API, extraction or accounting rules are in scope. Playwright responsive screenshots and Axe review are pending. Do not claim visual acceptance, merge or deployment until separately verified/authorised.
+
+
+## 2026-11-29 — compact handwritten review correction and accessibility
+
+The compact pre-V2 shopkeeper review restored by PR #124 remains the authoritative interaction. The earlier review requirements in [invoice-handwritten-import-ux-refinement.md](./invoice-handwritten-import-ux-refinement.md) and the original preview/region/candidate states in Section 8 of [handwritten-sales-invoice-extraction-v2-design.md](./handwritten-sales-invoice-extraction-v2-design.md) are historical and must not be reintroduced. The compact contract is documented in [handwritten-sales-invoice-review-simplification.md](./handwritten-sales-invoice-review-simplification.md).
+
+A focused correction is being implemented:
+- Remove the fixed 76px maximum from the normal manual product-description textarea so its existing AutoGrowTextarea behaviour works for long wrapped text.
+- Associate each field-level extraction warning with the corresponding editable input using a stable warning ID, `aria-describedby` and `aria-invalid`; keep the existing visual layout.
+- Reconcile the older UX notes with the compact review contract.
+
+No extraction/provider, source-evidence, API, accounting, GST, stock/WAC, tenant or posting behaviour changes are in scope. Full invoice-import Playwright/Axe screenshots and review are required before merge. Native Android camera/gallery, keyboard and TalkBack remain real-device acceptance checks. Merge is separate from production deployment.
