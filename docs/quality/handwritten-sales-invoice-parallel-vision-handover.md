@@ -180,3 +180,39 @@ Before creating the PR, review these points carefully:
 - Documentation commits after code implementation: a293caa, 792ed03, 0089a65, c13cc8e, de11f0d, 827510b and 1f63a06 (full SHAs are available in Git history).
 
 Latest code commit submitted for exact-head validation: f8a2032ba873002ca05a861affdf549f9b12432a. Subsequent handover/documentation commits do not change application code; fetch the PR head to identify the current documentation tip.
+
+
+## Owner-approved app-wide Gemini extraction standard — 2026-11-29
+
+This decision supersedes older feature-specific Gemini model defaults recorded above. It does not consolidate extraction prompts or alter provider orchestration.
+
+### Shared model configuration
+
+- Primary model: `Gemini:Model`, default `gemini-4-hydrogen`.
+- Same-provider fallback defaults: `Gemini:FallbackModel=gemini-3.8-flash`, then `Gemini:LastResortModel=gemini-3.5-flash-lite`.
+- The shared resolver is used by Item Tag, Add Purchase/supplier invoice, handwritten Sales Invoice and Product Catalogue.
+- Legacy per-feature Gemini model keys no longer override this shared extraction chain. Voice Intent remains separately configured.
+- Existing API keys are reused. No new provider credentials or gateway migration are introduced.
+
+### Four task-specific extraction contracts remain separate
+
+| Workflow | Prompt/schema and business behaviour |
+|---|---|
+| Handwritten Sales Invoice | Sales-bill prompt/schema; Haiku remains primary, Hydrogen is the concurrent Gemini shadow and first review-required backup; optional Groq remains behind its existing flag |
+| Item Tag | Product-label prompt/schema; barcode, serial, IMEI and product-identity handling remain specific to item-tag capture |
+| Add Purchase | Supplier-invoice prompt/schema; supplier identity, invoice totals, purchase lines, multi-page handling and draft/review behaviour remain specific to procurement |
+| Product Catalogue | Catalogue/table/PDF prompt/schema and ProductFileReader flow remain intact; it continues using the existing AiGateway implementation |
+
+Only Gemini model selection and Hydrogen-specific inference settings are shared. Prompts, schemas, media preparation, validators, timeout budgets, OCR/manual recovery and review/posting rules are not shared or rewritten.
+
+### Hydrogen request settings
+
+Hydrogen structured extraction uses LOW thinking. Requests omit `temperature`, which Hydrogen does not support. Flash fallback models retain their deterministic temperature setting. These are inference settings, not a claim of accuracy improvement.
+
+### Validation and rollout
+
+- Unit tests assert a single shared model chain and that legacy feature-specific model keys cannot split it.
+- Adapter tests assert LOW thinking and no temperature for Hydrogen.
+- Full CI on the rebased PR head is required before merge.
+- A synthetic/redacted live Hydrogen request using the existing key is still required before deployment. Confirm model access, actual account tier, quota and usage in Google AI Studio; a key's existence does not prove Free-tier access.
+- No production runtime setting, secret, merge or deployment is changed by this documentation.
