@@ -44,7 +44,7 @@
 
 - Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
 - No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
-- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7.5 MB each; the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7,000,000 bytes each (keeping base64 image blocks below the existing Anthropic per-image guard); the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 prepared pages and rendered one page at a time, rather than retaining all rendered page bitmaps/PNGs concurrently. Unsafe or unsupported inputs fall back to the existing original-input provider path.
 - If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
 - No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
 
@@ -65,7 +65,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 
 - `src/Rbos.Api/Application/SalesInvoiceImagePreparation.cs` — image decode, EXIF orientation, page/region derivatives, safety bounds, fallback and deterministic benchmark variant selection.
 - `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs` — one-time preparation and shared prepared inputs to the existing providers; privacy-safe preparation telemetry.
-- `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared raster image blocks while preserving the original PDF document block for PDFs.
+- `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared image blocks for raster and rendered PDF pages; the original PDF remains only in tenant-scoped evidence storage when preparation succeeds.
 - `src/Rbos.Api/Application/GroqVisionClient.cs` — bounded paired full-page/region-overview batching for the configured three-image limit.
 - `src/Rbos.Api/Rbos.Api.csproj` — explicit SkiaSharp reference, reusing the existing PDFtoImage rendering stack for cross-platform image decode, orientation and lossless crop encoding.
 - `tests/Rbos.UnitTests/SalesInvoiceImagePreparationTests.cs` — region geometry, variants, fallback and cancellation tests.
@@ -74,7 +74,7 @@ The selectors make same-sample comparisons reproducible, but no live provider co
 ### Validation status
 
 - Source-level integration and handover updates are staged on the feature branch.
-- CI has not yet been run for this branch at the time of this update.
+- CI run #46258038489 on the prior implementation head passed the frontend job and solution build; backend unit tests and PostgreSQL integration were still running when the incremental PDF memory-bound improvement was added. A fresh full CI run is required for the latest head.
 - Provider benchmark has not been run; no paid model calls were made.
 - Merge, deployment and production validation have not occurred.
 
