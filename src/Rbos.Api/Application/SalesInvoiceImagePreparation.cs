@@ -43,6 +43,7 @@ public static class SalesInvoiceImagePreparation
     public const int MaxPreparedImageBytes = 7_000_000;
     public const long MaxPreparedPayloadBytes = 12 * 1024 * 1024;
     public const int MaxPreparedPages = 24;
+    public const int PdfRenderDpi = 200;
 
     /// <summary>
     /// Selects deterministic image-input variants for same-sample benchmark runs.
@@ -92,6 +93,14 @@ public static class SalesInvoiceImagePreparation
                     return Fallback(timer, "pdf_page_discovery_failed");
                 if (pageTexts.Count > MaxPreparedPages)
                     return Fallback(timer, "pdf_page_count_exceeds_preparation_limit");
+                var renderScale = PdfRenderDpi / 72d;
+                if (pageTexts.Any(page =>
+                    !double.IsFinite(page.Width) || !double.IsFinite(page.Height) ||
+                    page.Width <= 0 || page.Height <= 0 ||
+                    page.Width * renderScale > MaxDecodedDimension ||
+                    page.Height * renderScale > MaxDecodedDimension ||
+                    page.Width * page.Height * renderScale * renderScale > MaxDecodedPixels))
+                    return Fallback(timer, "pdf_page_dimensions_out_of_bounds");
                 pageNumbers = pageTexts.Select(page => page.Page).ToArray();
             }
             else if (mime is "image/jpeg" or "image/png" or "image/webp")
