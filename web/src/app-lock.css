@@ -60,11 +60,45 @@
 }
 
 .app-lock-pin-indicators {
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 16px;
-  min-height: 24px;
+  width: 100%;
+  min-height: 44px;
+}
+
+.app-lock-pin-indicators-entry:focus-within {
+  outline: 3px solid rgba(16, 185, 129, 0.32);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+/* The masked input remains focusable and accepts keyboard/mobile numeric input.
+   Its transparent overlay makes the four dots the only visible PIN display. */
+.app-lock-pin-input-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  opacity: 0;
+  box-shadow: none;
+  font-size: 16px;
+  letter-spacing: normal;
+  cursor: text;
+}
+
+.app-lock-pin-input-overlay:focus-visible {
+  outline: none !important;
 }
 
 .app-lock-pin-indicators span {
@@ -162,6 +196,19 @@
   font-weight: 600;
 }
 
+.app-lock-screen .app-lock-keypad button.app-lock-keypad-backspace {
+  display: grid;
+  place-items: center;
+}
+
+.app-lock-keypad-backspace-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  max-width: none;
+  flex: 0 0 auto;
+}
+
 .app-lock-screen .app-lock-unlock {
   min-height: 50px;
 }
@@ -238,7 +285,7 @@
 }
 
 .app-lock-screen-compact .app-lock-pin-indicators {
-  min-height: 16px;
+  min-height: 44px;
 }
 
 .app-lock-screen-compact .app-lock-pin-indicators span {
