@@ -250,7 +250,7 @@ export function AppLockGate({ email, children, onSignOut }: { email: string; chi
             <button
               key={key}
               type="button"
-              className={key === 'Clear' || key === 'Backspace' ? 'app-lock-keypad-action' : ''}
+              className={key === 'Backspace' ? 'app-lock-keypad-action app-lock-keypad-backspace' : key === 'Clear' ? 'app-lock-keypad-action' : ''}
               aria-label={key === 'Backspace' ? 'Backspace' : key === 'Clear' ? 'Clear PIN field' : `Digit ${key}`}
               onClick={() => key === 'Clear' ? clearActiveField() : key === 'Backspace' ? backspaceActiveField() : appendDigit(key)}
               disabled={busy}

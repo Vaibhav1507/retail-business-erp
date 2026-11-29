@@ -1,6 +1,6 @@
 # RBOS Authentication & Onboarding — Pixel-Accurate Implementation Plan
 
-**Status:** Authentication/onboarding implementation merged in PR #102; email OTP password-recovery follow-up documented in docs/ux/password-recovery-email-otp.md  
+**Status:** Authentication/onboarding implementation merged in PR #102; compact device-unlock layout merged in PR #104; PIN-entry simplification follow-up in progress.  
 **Repository:** \`Vaibhav1507/retail-business-erp\`  
 **Base inspected:** current \`main\` (HEAD \`a97f156ce00cffb0df815560e4c3384e4d625f91\`)  
 **Working branch:** \`ux/authentication-onboarding-pixel-accurate\`  
@@ -150,9 +150,10 @@ Do not reduce the real category/state/GST option lists to the shorter mock lists
 
 - Full-screen pale slate background and the same RBOS brand header.
 - Centered lock icon tile, “Unlock your shop” heading and four-digit instruction.
-- Four 16 px PIN indicators.
-- Full-width PIN entry surface.
-- Three-column numeric keypad: 1–9, Clear / 0 / Backspace.
+- Four 14 px PIN indicators reflect the number of digits entered.
+- In the default existing-PIN unlock state, the four indicators are the only visible PIN-entry representation. A transparent, focusable masked input overlays the indicator hit area to retain keyboard/mobile numeric entry and the accessible name “PIN”; do not render a duplicate PIN label or bordered input box.
+- PIN setup and change-PIN states retain their labelled input fields.
+- Three-column numeric keypad: 1–9, Clear / 0 / icon-only Backspace (accessible name “Backspace”).
 - Full-width green Unlock action.
 - Local privacy-lock explanation beneath it.
 - Sign out remains separate from Unlock.
@@ -234,7 +235,9 @@ Do not change \`web/src/styles.css\` global tokens unless implementation evidenc
 - Sign-in title, subtitle, fields, actions and divider follow the specified hierarchy and spacing.
 - Signup step header, progress percentage/bar, current-step title and field stack match the reference.
 - At phone widths, form fields remain full-width and no labels, required markers, selects or actions wrap awkwardly.
-- PIN screen uses an unboxed layout with readable 4-dot state, accessible keypad, full-width Unlock and privacy note.
+- Default existing-PIN unlock uses the four indicators as the sole visible PIN-entry display; no duplicate PIN label or outlined input box is shown. The indicator row retains keyboard and mobile numeric entry through its transparent masked input and shows a visible focus treatment.
+- Backspace appears as an icon-only keypad action with the accessible name “Backspace”; keypad controls remain at least 44 × 44 CSS px.
+- PIN setup/change states retain their visible labelled fields.
 - No horizontal overflow, clipping, overlapped controls, accidental one-character wrapping or keyboard/fixed-element collisions.
 - Preserve the existing RBOS font stack; use the captured reference weights/sizes/line heights.
 
@@ -320,6 +323,44 @@ The latest Android screenshots show that the default **Unlock your shop** state 
 - Changed: `web/src/AppLock.tsx`, `web/src/app-lock.css`, and focused coverage in `web/src/AuthScreens.test.tsx`.
 - Branch: `ux/app-lock-single-screen-layout`.
 - Focused test asserts the compact unlock state and that Sign out follows Unlock in document order.
-- Pending: frontend CI and user review of a fresh Android screenshot.
-- The earlier two permitted RBOS Visual Audit attempts for PR #101 failed at Playwright discovery with “No tests found”; no further Visual Audit retry is planned for this isolated CSS/layout correction.
-- No authentication/PIN security logic, API, backend, database, merge or deployment changes are included.
+- Merged: PR #104 (`b61cab82d78e44cbc56c3bcf3f4a30003122e8f2`). The user's 2026-11-29 Android screenshot supplied the next refinement finding; see section 14.
+- The earlier two permitted RBOS Visual Audit attempts for PR #101 failed at Playwright discovery with “No tests found”; no successful post-PR-104 Android screenshot/Axe acceptance is claimed here.
+- No authentication/PIN security logic, API, backend, database or deployment changes were included in PR #104.
+
+
+## 14. Android screenshot follow-up — remove duplicate PIN box and icon-only backspace (2026-11-29)
+
+### Finding
+
+- The supplied Android screenshot shows the same PIN-entry state twice: all four progress dots are filled, while a second full-width PIN field below them displays four masked bullets.
+- The final keypad cell displays the word “Back” even though its action is deletion. The text consumes width without improving recognition.
+
+This is a small, screenshot-driven usability correction to the accepted app-lock screen, not a new visual direction or a redesign of authentication.
+
+### Decision and scope
+
+- In the default existing-PIN unlock state, remove the visible “PIN” label and bordered input field. Keep the four dots as the sole visible PIN-entry representation.
+- Retain a focusable, visually transparent password input over the indicator hit area. It keeps hardware-keyboard and mobile numeric-keyboard entry, screen-reader access with the name “PIN”, and existing controlled PIN state. The indicator container receives the visible focus ring.
+- Keep explicit labelled input fields in PIN setup and change-PIN states.
+- Replace the keypad's visible “Back” text with a backspace SVG icon. Preserve the cell position, action, minimum touch target and accessible name “Backspace”.
+- Preserve all existing digit entry, Clear, deletion, validation/error, lockout, PBKDF2 verifier, inactivity lock and server-session semantics. Do not change PIN security or APIs.
+
+### Acceptance criteria
+
+1. On the normal existing-PIN unlock screen, four progress dots are the only visible PIN-entry display; there is no separate PIN label or bordered input box.
+2. Tapping the indicator row focuses the masked input and opens the platform numeric keyboard; hardware-keyboard input remains supported.
+3. Entered digits visibly fill the dots and are never exposed as plain text.
+4. Backspace is icon-only visually and exposes the accessible name “Backspace”.
+5. Numeric keypad cells remain at least 44 × 44 CSS px; Unlock remains at least 48 px high.
+6. Clear, backspace, Unlock, wrong-PIN feedback and lockout behaviour remain unchanged.
+7. PIN setup/change states keep their visible labelled inputs.
+8. At 360, 390 and 412 px phone widths, plus tablet and desktop, there is no horizontal overflow or unnamed control; the auth Visual Audit runs Axe WCAG 2 A/AA at the 390 px reference viewport.
+
+### Implementation / validation ledger
+
+- Branch: `fix/app-lock-pin-indicator-entry`.
+- Changed: `web/src/AppLock.tsx`, `web/src/app-lock.css`, `web/src/AuthScreens.test.tsx`, `web/e2e/authentication-visual.spec.ts`, and this design specification.
+- Focused unit coverage asserts that the unlock input is not visible, the Backspace key renders an icon, and keyboard entry still works.
+- The existing auth Playwright visual workflow is extended to assert the hidden accessible input and icon-only action, exercise keyboard entry, capture responsive screenshots and run Axe.
+- Pending: focused frontend tests, auth Visual Audit/Playwright and review of a fresh Android screenshot. Native Android keyboard/TalkBack behaviour remains a device acceptance check.
+- No prototype was created because this is a small correction to the already accepted authentication design; no new dependencies are introduced.
