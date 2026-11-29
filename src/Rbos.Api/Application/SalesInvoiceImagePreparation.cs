@@ -78,6 +78,7 @@ public static class SalesInvoiceImagePreparation
     public static SalesInvoiceImagePreparationResult Prepare(
         string mime,
         byte[] source,
+        bool includeGroqOverview = true,
         CancellationToken cancellationToken = default)
     {
         var timer = Stopwatch.StartNew();
@@ -156,18 +157,21 @@ public static class SalesInvoiceImagePreparation
                 output.Add(Encode(page, pageNumber, "product_table", tableBounds));
                 output.Add(Encode(page, pageNumber, "footer_totals", footerBounds));
 
-                // Groq's configured vision model accepts at most three images per request.
-                // A two-image-per-page fallback view keeps the full page plus all three
-                // original-resolution regions in a single request without duplicate merges.
-                var overviewHeight = headerBounds.Height + tableBounds.Height + footerBounds.Height;
-                if (overviewHeight > MaxDecodedDimension)
-                    return Fallback(timer, "region_overview_dimensions_out_of_bounds");
-                using var overview = new Image<Rgba32>(page.Width, overviewHeight);
-                CopyRegion(page, overview, headerBounds, 0);
-                CopyRegion(page, overview, tableBounds, headerBounds.Height);
-                CopyRegion(page, overview, footerBounds, headerBounds.Height + tableBounds.Height);
-                output.Add(Encode(overview, pageNumber, "region_overview",
-                    new Rectangle(0, 0, overview.Width, overview.Height)));
+                if (includeGroqOverview)
+                {
+                    // Groq's configured vision model accepts at most three images per request.
+                    // This two-image-per-page view keeps the full page plus all three
+                    // original-resolution regions in one request without duplicate merges.
+                    var overviewHeight = headerBounds.Height + tableBounds.Height + footerBounds.Height;
+                    if (overviewHeight > MaxDecodedDimension)
+                        return Fallback(timer, "region_overview_dimensions_out_of_bounds");
+                    using var overview = new Image<Rgba32>(page.Width, overviewHeight);
+                    CopyRegion(page, overview, headerBounds, 0);
+                    CopyRegion(page, overview, tableBounds, headerBounds.Height);
+                    CopyRegion(page, overview, footerBounds, headerBounds.Height + tableBounds.Height);
+                    output.Add(Encode(overview, pageNumber, "region_overview",
+                        new Rectangle(0, 0, overview.Width, overview.Height)));
+                }
             }
 
             var totalBytes = output.Sum(item => (long)item.Bytes.Length);
