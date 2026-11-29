@@ -9,7 +9,7 @@ public sealed class SalesInvoiceImagePreparationTests
     [Fact]
     public void Prepare_RasterImage_EmitsFullPageAndThreeOverlappingRegions()
     {
-        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var image = InvoiceLikeImage();
         using var source = new MemoryStream();
         image.SaveAsPng(source);
 
@@ -79,6 +79,20 @@ public sealed class SalesInvoiceImagePreparationTests
     }
 
     [Fact]
+    public void Prepare_UniformBlankPage_UsesSafeFallback()
+    {
+        using var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        using var source = new MemoryStream();
+        image.SaveAsPng(source);
+
+        var result = SalesInvoiceImagePreparation.Prepare("image/png", source.ToArray());
+
+        Assert.True(result.UsedFallback);
+        Assert.Empty(result.Images);
+        Assert.Equal("image_quality_check_failed", result.Outcome);
+    }
+
+    [Fact]
     public void Prepare_InvalidRaster_UsesSafeFallbackInsteadOfThrowing()
     {
         var result = SalesInvoiceImagePreparation.Prepare("image/jpeg", [1, 2, 3]);
@@ -86,6 +100,16 @@ public sealed class SalesInvoiceImagePreparationTests
         Assert.True(result.UsedFallback);
         Assert.Empty(result.Images);
         Assert.StartsWith("preparation_failed_", result.Outcome);
+    }
+
+    static Image<Rgba32> InvoiceLikeImage()
+    {
+        var image = new Image<Rgba32>(120, 200, new Rgba32(255, 255, 255, 255));
+        // Sparse dark marks at sampled coordinates simulate handwriting/printed rows.
+        for (var y = 32; y < 160; y += 16)
+            for (var x = 24; x < 96; x += 16)
+                image[x, y] = new Rgba32(20, 20, 20, 255);
+        return image;
     }
 
     [Fact]
