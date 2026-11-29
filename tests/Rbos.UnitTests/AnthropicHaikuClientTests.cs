@@ -107,6 +107,24 @@ public sealed class AnthropicHaikuClientTests
     }
 
     [Fact]
+    public async Task Logs_network_failure_before_response_headers_without_logging_exception_message()
+    {
+        var logger = new CapturingLogger<AnthropicHaikuClient>();
+        var handler = new TestHandler(_ =>
+            Task.FromException<HttpResponseMessage>(new HttpRequestException("synthetic network detail")));
+        using var http = new HttpClient(handler);
+        var client = Client(http, logger);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF], new JsonObject(),
+                "private test prompt", CancellationToken.None));
+
+        Assert.Contains(logger.Messages, message =>
+            message.Contains("request failed before response headers", StringComparison.Ordinal));
+        Assert.DoesNotContain("synthetic network detail", string.Join("\n", logger.Messages), StringComparison.Ordinal);
+        Assert.DoesNotContain("private test prompt", string.Join("\n", logger.Messages), StringComparison.Ordinal);
+    }
+    [Fact]
     public async Task Logs_response_header_wait_and_body_read_elapsed_times_on_success()
     {
         var logger = new CapturingLogger<AnthropicHaikuClient>();
