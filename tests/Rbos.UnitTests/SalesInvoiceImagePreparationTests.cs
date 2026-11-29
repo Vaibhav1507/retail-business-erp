@@ -18,14 +18,15 @@ public sealed class SalesInvoiceImagePreparationTests
         Assert.False(result.UsedFallback);
         Assert.Equal("prepared", result.Outcome);
         Assert.Equal(1, result.SourcePageCount);
-        Assert.Equal(4, result.Images.Count);
-        Assert.Equal(new[] { "full_page", "header", "product_table", "footer_totals" },
+        Assert.Equal(5, result.Images.Count);
+        Assert.Equal(new[] { "full_page", "header", "product_table", "footer_totals", "region_overview" },
             result.Images.Select(item => item.Region));
         Assert.All(result.Images, item => Assert.Equal("image/png", item.MimeType));
         Assert.Equal((120, 200), (result.Images[0].Width, result.Images[0].Height));
         Assert.Equal((120, 80), (result.Images[1].Width, result.Images[1].Height));
         Assert.Equal((120, 144), (result.Images[2].Width, result.Images[2].Height));
         Assert.Equal((120, 76), (result.Images[3].Width, result.Images[3].Height));
+        Assert.Equal((120, 300), (result.Images[4].Width, result.Images[4].Height));
         Assert.Equal(result.Images.Sum(item => (long)item.Bytes.Length), result.OutputBytes);
     }
 
