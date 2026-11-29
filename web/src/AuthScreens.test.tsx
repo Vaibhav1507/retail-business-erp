@@ -144,7 +144,8 @@ describe('Dhandha Mitra authentication screens', () => {
     const backspace = screen.getByRole('button', { name: 'Backspace' })
     expect(backspace.querySelector('svg')).toBeInTheDocument()
     expect(backspace).not.toHaveTextContent('Back')
-    expect(pin).not.toBeVisible()
+    // jsdom does not load the imported component stylesheet; assert the presentation hook.
+    expect(pin).toHaveClass('app-lock-pin-input-overlay')
     expect(document.querySelector('.app-lock-pin-field')).not.toBeInTheDocument()
 
     await user.click(backspace)
