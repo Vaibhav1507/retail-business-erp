@@ -436,7 +436,10 @@ public sealed class SalesInvoiceCaptureService(
         try
         {
             IReadOnlyList<(string Mime, byte[] Bytes)> groqImages = preparedImages is { Count: > 0 }
-                ? preparedImages.Select(image => (Mime: image.MimeType, Bytes: image.Bytes)).ToArray()
+                ? preparedImages
+                    .Where(image => image.Region is "full_page" or "region_overview")
+                    .Select(image => (Mime: image.MimeType, Bytes: image.Bytes))
+                    .ToArray()
                 : new[] { (Mime: mime, Bytes: original) };
             var result = await groq.ExtractInvoiceAsync(
                 groqImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
