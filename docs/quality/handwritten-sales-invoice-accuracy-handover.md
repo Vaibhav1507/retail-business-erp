@@ -6,7 +6,7 @@
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
 **Latest working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
-**Latest validated branch head before this handover update:** `94b1cc92177c10bb38a826af4b793c21a08b9597`  
+**Latest working branch head before this handover update:** `d451e89021d052ca80df0c3e18252a4295028594`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
@@ -54,6 +54,33 @@ The repeatable failure is **before response headers**. The next reliability step
 ### Updated reliability conclusion
 
 The verified evidence now separates the problem into two parts: (1) DNS/TCP/TLS and a generic unauthenticated HTTP request are fast from the hosted runner; (2) the real authenticated image Messages calls for S10/S11 are cancelled before response headers at approximately 12 seconds. The remaining suspect is specific to the authenticated image Messages request path, but the evidence is not sufficient to name image decoding, request upload, rate limiting, model queueing or inference as the root cause. No HTTP response or request ID was obtained from the timed-out calls.
+
+## Latest Phase 1 label and deterministic-test checkpoint — 2026-11-29
+
+**Working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
+**Final focused test run:** [GitHub Actions #46234508422](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46234508422) — success
+
+### Provisional source mapping and label draft
+
+- Reconciled all S01-S11 opaque sample IDs to the user's original camera filenames using the exact source byte lengths and dimensions verified during encrypted bundle integrity checking. The source-to-file mapping is recorded in [S01-S11 source mapping and review notes](./handwritten-sales-bill-source-mapping-and-review-notes-2026-11-29.md). All original uploads have a `.jpg` camera filename, but their actual encoded payloads are WebP; no image was recompressed or added to Git.
+- Visually inspected all 11 originals at full resolution and created [a first-pass field/row label CSV](./handwritten-sales-bill-first-pass-label-review-2026-11-29.csv) containing 203 field-level entries: 80 `pending`, 81 `uncertain`, and 42 `not_present`. No label is marked `verified`; reviewer and verification timestamps are blank and all second-review states are pending.
+- Clear first-pass invoice/header readings are recorded as pending, not gold truth. Exact handwritten descriptions/model/serial strings are left blank and marked uncertain where they cannot be confidently transcribed. S10's row count is recorded as uncertain (first-pass visual count 14); S11 shows ten visible row entries, still awaiting independent row-boundary confirmation.
+- S10's printed TOTAL box is ₹10,020. A separate ₹10,000 annotation near the authorised-signature area is preserved separately and must not replace the printed total. S11's printed TOTAL box is ₹5,000.
+- Customer names, mobiles, addresses, GSTINs and other personal identifiers have been excluded from the draft. Source photos remain outside Git.
+
+### Focused regression tests
+
+- The separate mocked regression [Actions #46234365741](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46234365741) passed `HaikuSecondAttemptTimeout_IsReportedAndSelectsEnabledGeminiFallback` (1/1). This verifies that a first transient failure followed by the second internal attempt timeout is classified as Haiku `timeout` and existing Gemini fallback selection proceeds when enabled.
+- After small cleanup changes to the pilot spend guard and Haiku stop-reason nullability, the combined focused suite [Actions #46234508422](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46234508422) passed **10/10**: nine `AnthropicHaikuClientTests` and the timeout/fallback contract regression.
+- These tests use mocked handlers. No provider API calls were made in either test workflow. The live S10/S11 extraction diagnostics remain the separate two paid runs recorded above.
+- The one-shot push trigger for the final focused test workflow has been disabled after the run; it now requires manual opt-in. The no-cost diagnostic workflow triggers are also manually gated. The live timeout workflow triggers require manual confirmation and default to false.
+
+### Current evidence-based Phase 1 status
+
+- **Completed:** encrypted dataset integrity; 11-image Haiku-only operational pilot; privacy-safe per-attempt response-header/body phase timing; S10/S11 pre-header timeout diagnosis; no-cost DNS/TCP/TLS/HTTP probes; all 9 client tests plus the fallback regression (10/10); first-pass S01-S11 source mapping/label draft; sanitized result report and handover.
+- **Still open:** independent owner/second-reviewer adjudication of the pending/uncertain fields and row boundaries; exact extraction accuracy scoring; a documented decision on whether secure raw-response replay is necessary and, if so, an approved restricted store/retention/deletion design; privacy/telemetry review and final Phase 1 exit decision.
+- The pre-header delay is isolated to the valid authenticated image Messages path; basic runner DNS/TCP/TLS and an invalid-key synthetic Messages POST are fast. Root cause is still not fully attributed. No additional paid Anthropic calls are planned; the two diagnostic reruns reserved US$0.64 cumulatively of the approved US$1 maximum, but actual charge is unknown because timed-out requests returned no usage.
+- **Phase 1 remains in progress. Phase 2 remains gated.** No PR, merge, production config change, deployment or migration has been performed.
 
 ## Latest Phase 1 execution — 2026-11-29
 
