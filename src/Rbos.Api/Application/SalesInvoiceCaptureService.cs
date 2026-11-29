@@ -561,8 +561,6 @@ public sealed class SalesInvoiceCaptureService(
         var parts = new JsonArray();
         if (preparedImages is { Count: > 0 })
         {
-            if (mime == "application/pdf")
-                parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = mime, ["data"] = Convert.ToBase64String(bytes) } });
             foreach (var image in preparedImages)
                 parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = image.MimeType, ["data"] = Convert.ToBase64String(image.Bytes) } });
         }
