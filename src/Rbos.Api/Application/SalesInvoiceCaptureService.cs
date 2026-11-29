@@ -165,7 +165,8 @@ public sealed class SalesInvoiceCaptureService(
                 "Sales invoice source metadata. Input bytes {InputBytes}, media type {MediaType}, image width {ImageWidth}, image height {ImageHeight}, trace {TraceId}",
                 bytes.Length, mime, imageDimensions?.Width, imageDimensions?.Height, Activity.Current?.TraceId.ToString());
 
-            var imagePreparation = SalesInvoiceImagePreparation.Prepare(mime, bytes, ct);
+            var imagePreparation = SalesInvoiceImagePreparation.Prepare(
+                mime, bytes, GetSalesInvoiceGroqShadowApiKey(cfg) is not null, ct);
             IReadOnlyList<SalesInvoicePreparedImage>? preparedImages =
                 imagePreparation.UsedFallback ? null : imagePreparation.Images;
             IReadOnlyList<SalesInvoicePreparedImage>? standardProviderImages = preparedImages?
