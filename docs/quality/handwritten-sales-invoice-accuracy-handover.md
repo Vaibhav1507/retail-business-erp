@@ -29,7 +29,7 @@
 | Samples processed | 11 / 11 |
 | Haiku structured extraction completed | 9 / 11 |
 | Haiku timed out after both attempts | 2 / 11 (S10, S11) |
-| Anthropic requests / attempts / retries | 13 / 13 / 2 |
+| Anthropic request attempts / Haiku attempts / retries | 13 / 13 / 2 (9 responses; 4 client-side timeouts) |
 | Input / output tokens | 52,749 / 14,762 |
 | Mean elapsed time across all samples | 10,886 ms |
 | Warnings / review issues | 21 / 52 |
@@ -48,7 +48,7 @@ Full privacy-safe sample metrics are in [Haiku pilot results 2026-11-29](./handw
 
 ### Phase 1 issues and exit status
 
-1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. The two API requests were initiated, but the client cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
+1. **Reliability finding:** S10/S11 reproduce a second-attempt timeout with the current 12-second attempt window. Two request attempts per affected sample were dispatched by the client, but client-side cancellation occurred before a completed response was parsed. Root cause is unknown; do not infer provider HTTP 400, image-size cap or a provider-side error. Investigate attempt timing/network wait and image complexity with safe per-attempt telemetry before changing retry or model settings.
 2. **Gold labels:** all 11 remain pending. Independently transcribe all fields and physical rows, adjudicating S03's date/total and S10/S11 row counts and numeric values. Keep genuinely ambiguous/unreadable fields out of exact-match scoring. Do not use model output as ground truth.
 3. **Accuracy:** not scoreable. The 11-image cohort is the user-approved pilot, not statistically representative and not a holdout. The programme's 50–100 target remains aspirational for future statistical confidence; it is not a prerequisite for running this existing pilot.
 4. **Secure replay:** no access-controlled raw-response replay store, audit/retention controls or verified deletion workflow exists. Raw model outputs were not retained. Do not introduce raw response logging or CI artifacts as a shortcut.
