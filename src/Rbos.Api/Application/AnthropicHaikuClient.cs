@@ -20,10 +20,12 @@ public sealed class AnthropicApiException(
     string message,
     HttpStatusCode? statusCode,
     string? requestId,
-    bool isTransient) : HttpRequestException(message, null, statusCode)
+    bool isTransient,
+    string? errorType) : HttpRequestException(message, null, statusCode)
 {
     public string? RequestId { get; } = requestId;
     public bool IsTransient { get; } = isTransient;
+    public string? ErrorType { get; } = errorType;
 }
 
 /// <summary>
@@ -143,7 +145,7 @@ public sealed class AnthropicHaikuClient(
             var detail = string.IsNullOrWhiteSpace(errorMessage)
                 ? $"Anthropic Messages API returned HTTP {(int)status} with an empty or unreadable error body."
                 : $"Anthropic Messages API returned HTTP {(int)status}: {errorMessage}";
-            throw new AnthropicApiException(detail, status, requestId, transient);
+            throw new AnthropicApiException(detail, status, requestId, transient, errorType);
         }
 
         JsonObject root;
@@ -163,7 +165,12 @@ public sealed class AnthropicHaikuClient(
         if (string.Equals(stopReason, "refusal", StringComparison.OrdinalIgnoreCase))
             throw new VisionProviderRefusalException("Anthropic declined the sales-invoice extraction request.");
         if (!string.Equals(stopReason, "end_turn", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning(
+                "Anthropic sales-invoice response was incomplete. Stop reason {StopReason}, request {RequestId}.",
+                stopReason ?? "missing", requestId);
             throw new InvalidDataException("Anthropic did not finish the structured extraction response.");
+        }
 
         var text = (root["content"] as JsonArray)?
             .OfType<JsonObject>()
