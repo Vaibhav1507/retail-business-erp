@@ -18,7 +18,6 @@ namespace Rbos.UnitTests;
 public sealed class AnthropicHaikuPilotIntegrationTests
 {
     const decimal DefaultSpendCapUsd = 5m;
-    const int MaxContextTokens = 1_000_000;
     const int MaxOutputTokens = 8_192;
     const decimal HighTierInputUsdPerMillion = 0.50m;
     const decimal HighTierOutputUsdPerMillion = 2.50m;
@@ -94,7 +93,7 @@ public sealed class AnthropicHaikuPilotIntegrationTests
         var groqLogger = new PilotLogger<GroqVisionClient>(messages);
 
         using var budgetHandler = new AnthropicSpendGuardHandler(
-            new HttpClientHandler(), spendCapUsd, MaxContextTokens, MaxOutputTokens,
+            new HttpClientHandler(), spendCapUsd, MaxOutputTokens,
             HighTierInputUsdPerMillion, HighTierOutputUsdPerMillion,
             timeoutDiagnostic ? 4 : 22, RequestReserveUsd);
         using var http = new HttpClient(budgetHandler) { Timeout = TimeSpan.FromSeconds(60) };
@@ -330,7 +329,6 @@ public sealed class AnthropicHaikuPilotIntegrationTests
     sealed class AnthropicSpendGuardHandler(
         HttpMessageHandler innerHandler,
         decimal spendCapUsd,
-        int maxContextTokens,
         int maxOutputTokens,
         decimal highTierInputUsdPerMillion,
         decimal highTierOutputUsdPerMillion,
