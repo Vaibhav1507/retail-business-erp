@@ -1,65 +1,144 @@
-# Current programme dashboard and decision record — 2026-11-30
+# Current programme dashboard and decision record — 2026-11-30 (reconciled)
 
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Current main:** `e0764f3fcb7e43afc53453f53a84d5cd90fd7798`  
-**Current scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice (`#/sell/bill`) only.  
+**Programme scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice (`#/sell/bill`) only.  
 **Programme owner:** RBOS product owner.  
-**Coordination:** ChatGPT is programme coordinator. Product Manager is the lead review perspective; Reality Checker is the challenger. These are read-only specialist lenses, not autonomous agents or separate execution services.
+**Coordinator:** ChatGPT. Product Manager is the lead perspective; Reality Checker is the challenger. These are review lenses, not autonomous agents or write permissions.
 
-> This dashboard is the current status snapshot. The five-phase programme remains locked. This execution handover is the authoritative delivery ledger; dated historical checkpoints below are retained as history and are superseded by this snapshot where they conflict.
+> This is the current status snapshot and takes precedence over older dated statements retained below. The five-phase scope and exit criteria remain unchanged.
 
-## Current phase dashboard
+## Executive status
 
-| Phase | Status | Owner | Evidence | Blockers / next action | Exit criteria |
+**Phase 2 is not engineering-complete.** The image-preparation component and benchmark harness are implemented, and a controlled performance-only pilot ran successfully. However, live sales-invoice orchestration still sends original uploads to providers and does not call the new preparation component. Several hardening and privacy-evidence gates also remain. Keep PR #133 in draft and do not advance to Phase 3.
+
+## Phase dashboard
+
+| Phase | Current status | Owner | Evidence | Blockers / next action | Exit criteria |
 |---|---|---|---|---|---|
-| **1 — Baseline, instrumentation and reliability** | **Closed by owner acceptance (2026-11-29); limitations retained** | RBOS product owner | PR #131 merged; PR #132 close-out merged at `1dde72719ea82490ae3eb256490c48c80bb5a418`. Encrypted S01–S11 integrity verified. Haiku pilot: 9 structured results, 2 timeouts. Focused tests 10/10. | No further Phase 1 work is required for pilot closure. Keep all caveats visible: 11 images only, no holdout, 203 draft label entries with zero independently verified, no raw-response replay store, no live fallback accuracy comparison, S10/S11 pre-header timeout cause unresolved. | Owner explicitly accepted these limitations and authorised Phase 2. This is a pilot close-out, not an accuracy baseline certification. |
-| **2 — Image preparation and intelligent cropping** | **Engineering implementation complete; evidence validation and phase closure pending** | Existing Phase 2 implementation chat; programme coordinator to reconcile; independent reviewer to challenge | PR #133 is open/draft. Branch `feature/phase2-sales-invoice-image-preparation`, tested head `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f`. Full CI #46259263486 passed: frontend, backend (229 unit tests), PostgreSQL (191 integration tests). Dataset-code tests #46259263506 passed; decrypt-and-verify was skipped. No formal PR reviews/threads. No provider benchmark run. | Branch is 62 commits ahead and 3 behind current main. Obtain independent code/privacy review, inspect all redaction outputs against the private originals, adjudicate labels with two human reviewers, then run only the documented performance-only pilot under its existing explicit authorisation. No accuracy claims in performance-only mode. | Reproducible same-sample variants; per-sample results/failures; image preparation, payload, latency/resource and cost impact; a selected strategy supported by verified labels; tests; documented privacy and failure analysis. Until then Phase 2 is not closed. |
-| **3 — Prompt/schema and effort optimisation** | **Not started — gated by Phase 2** | A separate Phase 3 chat, after Phase 2 exit | Locked programme defines Part A prompt+schema, then Part B supported effort settings. | Do not start until Phase 2 selects its image-input strategy and verified labels are available. Keep prompt/schema and effort out of Phase 2. | Versioned prompt/schema comparison; source-backed scoring; verified supported effort settings on identical inputs; accuracy, completeness, silent-error, token, latency and cost evidence. |
-| **4 — Stronger validation and review intelligence** | **Not started — gated by Phase 3** | A separate Phase 4 chat, after Phase 3 exit | Locked programme defines deterministic validation and field-level actionable warnings. | Do not start early or duplicate validation work in Phase 2/3. Preserve the current draft/review and explicit sale confirmation/posting boundary. | Validation matrix; provenance states; warning coverage; regression tests; privacy-safe diagnostics; proof that sale confirmation remains authoritative. |
-| **5 — Integrated accuracy and performance acceptance** | **Not started — gated by Phases 1–4 and a proper holdout** | A separate Phase 5 chat, after Phase 4 exit | Locked release gates: critical-field exact accuracy ≥98%; silent unflagged critical errors ≤0.5%; end-to-end p95 ≤12s; p99 ≤25s. | No untouched holdout exists in the 11-image pilot. Establish an appropriately sourced, independently labelled benchmark and untouched 20% holdout before final evaluation. Do not tune on the holdout. | Full baseline-vs-final report, holdout results, all fixed gates, failure taxonomy, cost/latency breakdown and release recommendation. Release, merge and deployment remain separate decisions. |
+| **1 — Baseline, instrumentation and reliability** | **Closed by owner acceptance; limitations remain** | RBOS product owner | PR #131 merged; PR #132 closed out/merged at `1dde72719ea82490ae3eb256490c48c80bb5a418`. S01–S11 integrity and Haiku pilot recorded; 9 structured results, 2 timeouts; focused tests 10/10. | No Phase 1 reopening. Retain caveats: 11-image development cohort, no holdout, 203 label-draft entries with zero independently verified, no raw-response replay store, no live fallback accuracy comparison, S10/S11 timeout root cause unresolved. | Explicit owner acceptance of pilot limitations. This is not accuracy certification. |
+| **2 — Image preparation and intelligent cropping** | **In progress — engineering blockers; performance pilot executed; accuracy unvalidated** | Existing Phase 2 implementation chat; independent reviewer after corrections | PR #133 open/draft; current head `2a61cee8a691f5315f419a4fde86789009c3a630`. Component, selectors, Haiku/Groq adapter support, six-variant runner and redaction script exist. Current-head CI #46288690421 passed all three jobs. Performance run #46289204881 completed 66/66 rows. | Critical: production capture service does not invoke `SalesInvoiceImagePreparation`; PDF page enumeration/text extraction precedes the page/dimension caps; two EXIF orientations fall back; final serialized request size is not guarded; redaction has not been independently inspected; reviewer IDs are not checked for distinctness. Reconcile branch with current main and fix only Phase 2 scope. | Prepared inputs wired through the existing configured provider attempts, safe original fallback, PDF/EXIF/provider limits and telemetry; edge/service tests; independent code/privacy review; redaction sign-off; reproducible per-sample benchmark and documented accuracy-label limitations. No accuracy gain may be claimed from the performance-only run. |
+| **3 — Prompt/schema and effort optimisation** | **Not started — gated by Phase 2** | Separate Phase 3 chat after Phase 2 exit | Locked programme requires Part A prompt+schema first, then Part B supported effort settings. | Do not begin; no prompt, schema or effort changes in Phase 2. | Versioned, controlled comparisons with source-backed verified scoring, supported effort values, row completeness, silent errors, latency, tokens and cost. |
+| **4 — Stronger validation and review intelligence** | **Not started — gated by Phase 3** | Separate Phase 4 chat | Locked validation scope and current review/posting contract. | Do not bring validation redesign into Phase 2. Preserve source values, editability and explicit sale confirmation. | Validation matrix, provenance states, field warnings, regression tests and proof sale confirmation remains authoritative. |
+| **5 — Integrated accuracy/performance acceptance** | **Not started — gated by Phases 1–4 and suitable holdout** | Separate Phase 5 chat | Fixed gates: critical exact accuracy ≥98%; silent unflagged critical errors ≤0.5%; end-to-end p95 ≤12s; p99 ≤25s. | Eleven samples are development-only and have no untouched holdout. Establish an independently labelled holdout before broad accuracy claims. | Full baseline-vs-final and holdout report with all fixed gates, failure taxonomy and latency/cost breakdown. Merge and deployment remain separate. |
 
-## Immediate workstream assignments
+## Live PR, branch and CI facts
 
-### Phase 2 implementation chat — next task
+- PR: [#133 — Phase 2 image preparation](https://github.com/Vaibhav1507/retail-business-erp/pull/133), open, draft, not merged, GitHub reports mergeable.
+- Head branch: `feature/phase2-sales-invoice-image-preparation`.
+- Current head: `2a61cee8a691f5315f419a4fde86789009c3a630` (latest commit fixes benchmark runner spend-summary property names).
+- PR base SHA / common merge base: `1dde72719ea82490ae3eb256490c48c80bb5a418`; current main: `e0764f3fcb7e43afc53453f53a84d5cd90fd7798`.
+- Live compare semantics: feature branch is **62 commits ahead and 3 commits behind** current main. The initial independent report reversed these values. Reconcile the branch before a further review; GitHub currently reports mergeable, but the head is stale against main.
+- Changed files: 18; +1,532 / −62.
+- Formal PR reviews: none; review threads: none.
+- Current-head full CI [#46288690421](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46288690421): frontend, backend and PostgreSQL integration jobs all succeeded.
+- Dataset-code workflow [#46288690442](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46288690442): code/test job succeeded; decrypt-and-verify was skipped. Do not claim a fresh encrypted-dataset verification from this PR run.
+- Older CI #46259263486 is not the current-head gate; use #46288690421 for the present PR head.
 
-**Stop adding image-preparation features.** The implementation scope is complete on PR #133. Deliver the following, in order:
+## Phase 2 implementation already present
 
-1. Reconcile the branch state against current main. Record the exact base/head and any conflicts. Do not merge or deploy. Do not change provider/model pins, flags, credentials, production settings, prompts, schemas, effort, validation, UI, accounting or posting.
-2. Coordinate with the independent reviewer on the PR #133 findings. Make only evidenced, in-scope corrections; do not duplicate the review or broaden the phase.
-3. Do not run the provider benchmark until the independent reviewer has confirmed that every redaction mask both removes sensitive content and preserves invoice number/date, line descriptions, quantities, financial values and the printed TOTAL. A specific high-risk check is S11: its current mask covers the full width from y=1210 to the bottom of the 1536px image; verify that the printed total/footer is not erased. Also inspect S10's lower masks. If the reviewer cannot access the original images through an authorised private route, record this as blocked; do not move images or decrypted assets into Git or ordinary chat.
-4. After reviewer sign-off, execute only the already-documented manual **performance-only** Haiku pilot: S01–S11 × six image variants, fixed Haiku 5.5 / `sales-invoice-vision-v2` / `sales-invoice-schema-v1`, two attempts, no Gemini/Groq/OCR, no label loading, and the existing maximum USD 3.00 reserved-exposure hard cap. The programme document records that this performance-only pilot was explicitly authorised; do not exceed the existing cap or initiate any other provider calls.
-5. Publish per-sample and per-variant outcomes: success/failure/timeouts, retries, preparation and provider/total time, image count, payload/request bytes, token usage, cost estimate and fallback status. Explain timeouts and skipped variants. Treat returned-usage cost as an estimate, not a billing statement. Do not claim an accuracy, row-completeness or silent-error improvement from this mode.
-6. Hand over the exact benchmark output and decision. Accuracy mode remains blocked until the verified-label gate is satisfied by **two independent human reviewers**; an AI/chat review is not a substitute for a human ground-truth sign-off.
+1. `SalesInvoiceImagePreparation` creates lossless full-page PNGs and overlapping header (0–40%), product-table (18–90%) and footer/totals (62–100%) regions, with deterministic OriginalOnly / FullPageOnly / region-augmented variants.
+2. Raster/PDF dimension, pixel, page, prepared-image and raw aggregate-payload limits plus safe preparation fallback exist. PDF pages are rendered one at a time. No deskew, sharpening, contrast adjustment or blind upscaling was introduced; retain this conservative decision.
+3. `AnthropicHaikuClient` accepts prepared image blocks; `GroqVisionClient` has opt-in two-image page pairing while preserving its default three-image batching for other callers.
+4. A Phase 2 runner reuses the production Haiku client, prompt and schema. It has six variants, performance-only and accuracy modes, an explicit manual-call gate, a USD 3 reservation ceiling, metrics-only output and temporary-file cleanup.
+5. The redaction script and synthetic unit tests exist. The tests check that mask centres are black and input bytes are unchanged; they do **not** prove privacy or financial-field preservation on the actual S01–S11 photographs.
 
-**Deliverables:** updated Phase 2 ledger with exact branch/head, redaction approval or blocker, manual-run reference (only if run), raw metrics without extracted values, tests/evidence, failure cases, recommended image strategy with confidence limitations, and explicit Phase 2 exit recommendation.
+**Important:** provider adapter support is not production integration. `SalesInvoiceCaptureService` does not call `SalesInvoiceImagePreparation.Prepare` or `SelectVariant`. Its current orchestration passes `mime, bytes` to Haiku, Gemini and Groq; the Haiku adapter is called without `preparedImages`. Gemini has no prepared-image path in this PR. The benchmark runner is currently the only confirmed caller of preparation.
 
-### Independent quality-review chat — next task
+## Controlled performance-only pilot — completed
 
-Act as a read-only challenger for PR #133. Do not implement, change files, run provider calls, change configuration or merge/deploy. Return a structured report with **PASS / BLOCK / NEEDS EVIDENCE**, severity, exact file/line or test evidence, and required correction.
+Workflow [#46289204881](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46289204881) succeeded. Logs confirm 66/66 sample–variant rows, metrics-only output and removal of decrypted, redacted and result directories. No artifacts were attached.
 
-Review:
-- Image preparation semantics: EXIF orientation (including safe fallback for mirrored transforms), source immutability, full-page retention with every crop variant, crop overlaps/boundaries on varied page layouts, multi-page/PDF render limits, memory handling, cancellation and safe fallback.
-- Provider request assembly and unchanged contracts: Haiku/Gemini full-page-plus-crop payloads; optional Groq full-page-plus-region overview and its two-image page pairing; row ordering/duplicate risk; existing image-count, 7MB per-image and 12MiB aggregate payload bounds; base64 expansion; timeout/retry/fallback semantics; no prompt/schema/effort/validation/provider-order changes.
-- Runtime safety: SkiaSharp 4.150.1 and native/container compatibility, dependency/licensing implications, PDF rendering preflight and whether the build/test evidence covers actual runtime risks.
-- Privacy and redaction: inspect all 11 redacted PNGs using authorised private access only; test mask coordinates against the original images; confirm residual names, phone numbers, addresses, GSTIN/Aadhaar, signatures and any other sensitive content are removed while business-critical text and financial fields remain. Explicitly verify S10/S11 totals and the S10 signatory annotation. If the images cannot be inspected, mark this BLOCKED—do not infer correctness from coordinate assertions or the redaction script.
-- Benchmark controls: manual-only dispatch, explicit paid-call gate, spend reservation and hard cap, 66 variant-pairs / maximum 132 attempts, no labels in performance-only mode, metrics-only output, cleanup of decrypted/redacted images and results, and no raw invoice or model-output leakage.
-- Scope/security: existing synchronous Generate Invoice route only; original evidence remains tenant-scoped and immutable; human review and explicit sale posting remain unchanged; no unrelated worker, supplier purchase, item-tag or catalogue path is introduced.
+Fixed experiment: Haiku 5.5, `sales-invoice-vision-v2`, `sales-invoice-schema-v1`, 8,192 output-token limit, two attempts, 12-second per-attempt timeout, 20-second total budget; no Gemini, Groq or OCR.
 
-Also independently assess the provisional S01–S11 field/row label draft. Identify what can be confidently verified from the source and what remains ambiguous, but **do not mark any label as human-verified**. The programme requires two independent human reviewers with reviewer identities and UTC timestamps before accuracy scoring. Return a candidate adjudication report for the owner/human reviewers to sign off. If you lack authorised access to the source images, state that limitation and do not guess.
+| Variant | Responses | Median total | P95 total |
+|---|---:|---:|---:|
+| OriginalOnly | 9/11 | 7,949 ms | 20,001 ms |
+| FullPageOnly | 8/11 | 8,593 ms | 21,018 ms |
+| FullPageAndHeader | 9/11 | 8,849 ms | 21,018 ms |
+| FullPageAndProductTable | 9/11 | 9,288 ms | 21,020 ms |
+| FullPageAndFooterTotals | 9/11 | 8,956 ms | 21,019 ms |
+| FullPageAndAllRegions | 9/11 | 8,952 ms | 21,022 ms |
 
-**Deliverables:** PR #133 formal review (or a review report ready to post), redaction/privacy sign-off or explicit blocker, technical risk list, label adjudication gaps, and a concise recommendation to the programme coordinator. Do not create a competing implementation branch.
+- Reserved exposure: **USD 1.58**; returned-usage estimate: **USD 0.079140**; configured cap: USD 3.00. Returned usage is not a billing statement; timed-out calls may have unreturned usage.
+- The p95 values are from only 11 samples per variant and cluster near the timeout budget. They are not stable production latency/SLO estimates.
+- The run was **performance-only**: it loaded no ground-truth labels and produced no exact-match, description CER, row-count accuracy, unsupported-value or silent-error conclusions. The response counts do not indicate extraction correctness.
+- OriginalOnly vs FullPageOnly also includes the redacted-source PNG re-encoding/preparation difference. Use crop conditions vs FullPageOnly for the primary crop comparisons.
+- This run occurred before independent image-by-image redaction sign-off was recorded. Treat its measurements as provisional operational data for redaction version `rbos-sales-bills-redaction-v1`; do not make further provider calls until a human privacy review confirms the redacted images preserve required business fields and remove PII.
+
+## Independent review reconciliation
+
+### Confirmed against current PR code
+
+| Finding | Evidence | Decision |
+|---|---|---|
+| **Production integration absent — critical** | `SalesInvoiceCaptureService.cs:148–187, 450–470` sends the original `mime, bytes` into provider attempts; no preparation call exists. | Block engineering closure. Wire preparation through the existing provider attempts with safe original-input fallback and service-level tests. |
+| **PDF limits are applied after text extraction** | `SalesInvoiceImagePreparation.cs:92–100` calls `PdfPageReader.Read` before checking page count/dimensions. `PdfPageReader.cs:10–24` opens the PDF, enumerates pages and reads all words. | Add bounded PDF inspection before per-page text extraction/rendering. |
+| **Two EXIF orientations are not transformed** | `SalesInvoiceImagePreparation.cs:238–239` returns fallback for `LeftTop` and `RightBottom`. | Implement and test all eight orientations, or preserve an explicit, observable fallback with test evidence and a documented limitation. |
+| **Final serialized provider request size is not enforced** | Anthropic `AnthropicHaikuClient.cs:144–157` computes/logs JSON byte count then sends without a size gate. Groq `GroqVisionClient.cs:240–260` serializes and sends without a final request-size gate. Prep limits raw image bytes, not the complete base64 + JSON request. | Verify current official provider constraints; enforce per-image, image-count and final serialized request bounds before network transmission. Do not invent a limit. |
+| **Gemini prepared-image integration is absent** | The production capture service still calls `RunGeminiAttemptAsync(..., mime, bytes, ...)`; its Gemini request is built from the original document. No prepared-region Gemini input path is in PR #133. | Complete only if the agreed Phase 2 design requires Gemini to receive prepared images; preserve its existing feature flag, call count, model and selection behaviour. |
+| **Preparation observability is not in production** | There is no production call to preparation, so preparation duration, page count, outcome/fallback reason and prepared payload bytes are not recorded. | Add privacy-safe structured metadata when wiring; never log invoice values, image bytes, base64 or prompts with customer data. |
+| **Redaction tests do not validate real images** | `test_redact_benchmark_images.py:15–30` builds uniform synthetic images and checks mask-centre pixels/source immutability. | Require actual-image visual inspection and sign-off; do not treat existing tests as privacy proof. |
+| **Reviewer identity gate does not prove distinct people** | `Phase2Runner/Program.cs:243–270` requires two non-empty IDs and verified status but does not reject equal reviewer and second-reviewer identities. | Add distinct identity enforcement and an auditable human adjudication record before accuracy mode. |
+
+### Needs evidence / investigation, not yet confirmed defects
+
+- Whether S11's full-width bottom mask removes the printed TOTAL/footer; whether S10's lower masks remove the signatory-area annotation; whether any PII remains outside masks. The benchmark already transmitted redacted images, but no independent visual review of all 11 outputs against originals is recorded. This is an unresolved privacy/data-fidelity risk, not proof of a leak.
+- Actual Anthropic/Gemini/Groq model image-count and complete request-size limits, and applicable data retention/data-use terms for the accounts used. Code lacks a final serialized-size guard; a provider rejection or retention outcome has not been demonstrated here.
+- SkiaSharp 4.150.1 native/runtime availability in the final Cloud Run container. CI passed a container build without push; runtime execution of the image path in that container is not established.
+- Corrupt/encrypted/hostile PDFs, cancellation during enumeration/rendering, large page trees and memory behaviour have not been demonstrated with tests. The preflight ordering defect is confirmed; exploitability/severity for a given PDF is not measured.
+- Landscape/unusual invoice crop usefulness and any accuracy benefit. Percentage-based regions are an intentional initial baseline; full-page context mitigates crop omission. Do not introduce adaptive cropping or tonal transforms without verified evidence.
+- Cleanup under hard runner termination/interruption, and the duplicate `Program` compiler warning reported by the implementation chat. Verify from exact logs/build output before treating either as a blocker.
+- p95/p99 significance: the 11-sample performance pilot is too small to support service-level conclusions.
+
+## Duplicate-work controls
+
+- Do not rebuild the Phase 1 encrypted cohort, repeat S01–S11 image receipt, or reopen the accepted Phase 1 raw-response replay/50–100-image pilot limitations.
+- Do not reimplement the image preparation class, six deterministic selectors, benchmark runner, redaction script, manual workflow gate or prepared Haiku/Groq client overloads; these already exist.
+- Do not rerun the Phase 2 performance pilot or trigger CI without an explicit reason/authorization. The current-head CI and first performance-only run are already recorded.
+- Existing Anthropic tests already cover original image requests, prepared-image block construction, the original-image per-image base64 guard, HTTP 400 safe diagnostics, and cancellation/response timing. Existing Groq tests cover standard three-image batching and prepared two-image page pairing. Add only missing boundary/production-orchestration coverage.
+- Do not build adaptive cropping, deskew, sharpening, upscaling, prompt/schema changes, inference-effort comparisons, Phase 4 validation intelligence, UI changes, supplier/purchase workflows or accounting changes in Phase 2.
+
+## Priority instruction — Phase 2 implementation chat
+
+**One task: make PR #133 a genuinely integrated and bounded Phase 2 implementation, not another benchmark harness iteration.**
+
+1. Reconcile the feature branch against current `main` (62 ahead / 3 behind) and record the changed-base diff. Update the PR body and Phase 2 handover so they state the actual head, current CI run and completed performance-only run; remove the stale claim that no benchmark ran. Do not merge the PR.
+2. Wire one preparation pass into `SalesInvoiceCaptureService`. Pass prepared full-page-plus-region images to the intended existing provider paths (Haiku and Gemini; Groq's existing paired full-page/overview contract only when Groq is already enabled). If preparation fails, use the original input once through the existing path. Preserve provider flags, model pins, call count, order/selection, retries/timeouts, prompts/schema, validation, evidence retention, tenant isolation and explicit human posting. No new provider activation or production config.
+3. Before sending, bound PDF metadata/page inspection and prevent expensive page text extraction/rendering before page/file/dimension limits. Add safe handling and focused tests for corrupt/encrypted, >24-page, mixed-dimension and cancellation cases.
+4. Complete all eight EXIF orientation mappings and fixture tests (or document/test an explicit fallback for any unsupported mirrored mode).
+5. Enforce provider-specific image count, per-image and final serialized JSON request-size limits after base64 encoding, using current official provider constraints. Add only missing HTTP/timeout/boundary tests. Add privacy-safe preparation outcome, reason, timing and size metadata.
+6. Add reviewer-ID distinctness and a durable, minimal human adjudication record before accuracy mode can accept labels.
+7. Stop before any further provider call. The performance-only run already consumed USD 1.58 reserved exposure; redaction sign-off is pending. No more paid calls are authorised by this instruction. Do not change provider credentials, flags, runtime settings or secrets. Do not run CI, merge or deploy. Run only focused local tests and report exact commands/results.
+
+**Deliverables:** updated PR head and branch comparison; production request-flow trace; tests for wiring/fallback/PDF/EXIF/request bounds; redaction-review status; corrected benchmark/CI documentation; no unsupported accuracy claims.
+
+## Focused instruction — Independent Quality Review chat
+
+Wait for the implementation chat to provide its corrected commit SHA and exact changed-file list. Then perform a read-only re-review of that exact head, not a repeat of the original broad review.
+
+- Prove through code and service-level tests that prepared images reach Haiku and Gemini, and the Groq pair path is only used when its existing flag is enabled. Verify original-input fallback, one preparation per request, unchanged provider selection/call policy, tenant-scoped original evidence and explicit review/posting boundary.
+- Recheck PDF preflight order, all eight EXIF cases, dimensions/page/pixel bounds, cancellation and safe fallback.
+- Recheck provider per-image/image-count/final serialized request guards after base64 serialization against official constraints; inspect HTTP 413/429/5xx/timeout and bounded-response behaviour only where current tests do not already cover it.
+- Verify that preparation telemetry is privacy-safe. Confirm no invoice values, raw outputs, customer PII, image bytes, base64 or credentials are logged or uploaded.
+- Inspect the actual redacted S01–S11 outputs against originals through an authorised private route, including S10/S11 totals/annotations and every potential residual PII region. If those originals/outputs are not accessible, mark this **BLOCKED**; do not infer that a script passing means images are safe. No provider call is needed for this review.
+- Verify the reviewer-ID gate rejects identical identities and that the actual ground-truth workflow remains a two-human process. Do not mark labels verified yourself or substitute AI agreement for a human reviewer.
+- Review new edge/service test evidence, current-head CI when the owner has run it, native SkiaSharp runtime evidence, and exact branch reconciliation. Do not rerun CI, modify files, trigger provider calls, merge or deploy.
+
+Return a concise `PASS / BLOCK / NEEDS EVIDENCE` report with severity, exact source/test references, and any remaining corrections. Do not create a competing implementation branch or reopen accepted Phase 1 decisions.
 
 ## Coordination and decision rules
 
-- Product Manager lead lens: protect the locked user problem, phase boundaries, outcome measures and focus. Reality Checker challenger: reject unsupported claims, verify exact source evidence and default unresolved release claims to NEEDS WORK.
-- ChatGPT remains the single programme coordinator. Separate ChatGPT chats are responsible only for their assigned deliverables; this coordinator reconciles every report against the live repo. The agency role definitions do not create autonomous agents or grant additional permissions.
-- The PR #133 description, Phase 2 benchmark protocol and execution handover are the implementation/evidence basis. A formal independent review is not yet present in PR #133 (zero reviews and zero review threads at this snapshot).
-- Keep engineering completion, benchmark execution, accuracy validation, phase closure, user acceptance, merge and production deployment as separate statuses.
-- Do not advance to Phase 3 until Phase 2 exit evidence is complete or the product owner explicitly records a scope/exit decision in this ledger. Do not weaken the fixed Phase 5 acceptance thresholds.
-- Preserve data minimisation, authorised private source access, no plaintext bill images/raw provider outputs/PII/API keys in Git, no ordinary logs with invoice values, and transient deletion of all decrypted/redacted benchmark files.
-- No provider configuration, keys/secrets, production runtime settings, migrations, paid calls beyond the specifically authorised Phase 2 performance-only cap, merge or deployment may be changed or performed by implication.
+- Product Manager lead lens: keep the work to Phase 2's user outcome and locked boundaries. Reality Checker challenger: no phase closure or release claim without exact evidence.
+- ChatGPT remains the single programme coordinator. Reconcile both chat reports against GitHub before changing status.
+- Keep component code, production service integration, CI, visual/privacy evidence, performance benchmark, accuracy validation, phase closure, merge and deployment as separate states.
+- Do not advance Phase 3 until Phase 2 exit evidence is complete or the owner explicitly records a changed exit decision.
+- Preserve data minimisation, authorised source access, no plaintext bill images/raw provider outputs/PII/API keys in Git, no extracted values in ordinary logs, and transient deletion of benchmark files.
+- No new provider calls, credential/config changes, production migrations, merge or deployment by implication.
 
 ---
+
+> Historical execution records follow. They are retained for audit; the snapshot and assignments above supersede earlier statements where they conflict.
 
 ## Phase 1 exit decision — accepted and closed (2026-11-29)
 
