@@ -88,7 +88,7 @@ Also independently assess the provisional S01–S11 field/row label draft. Ident
 **Status:** Phase 1 closed by owner acceptance; Phase 2 engineering implementation complete on PR #133; independent review, redaction verification and controlled performance-only comparison pending; Phases 3–5 gated  
 **Last updated:** 2026-11-30  
 **Repository:** `Vaibhav1507/retail-business-erp`  
-**Current `main`:** `e0764f3fcb7e43afc53453f84a5cd90fd7798` (30 November 2026; includes Phase 1 close-out PR #132 and later documentation/UX follow-ups)  
+**Current `main`:** `e0764f3fcb7e43afc53453f53a84d5cd90fd7798` (30 November 2026; includes Phase 1 close-out PR #132 and later documentation/UX follow-ups)  
 **Latest Phase 2 working branch:** `feature/phase2-sales-invoice-image-preparation`  
 **Latest Phase 2 tested head:** `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f` (PR #133; 62 commits ahead / 3 behind current main)  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
