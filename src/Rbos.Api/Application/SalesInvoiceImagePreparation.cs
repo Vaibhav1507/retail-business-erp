@@ -89,20 +89,21 @@ public static class SalesInvoiceImagePreparation
 
             if (mime == "application/pdf")
             {
-                var pageTexts = PdfPageReader.Read(source);
-                if (pageTexts is null || pageTexts.Count == 0)
-                    return Fallback(timer, "pdf_page_discovery_failed");
-                if (pageTexts.Count > MaxPreparedPages)
-                    return Fallback(timer, "pdf_page_count_exceeds_preparation_limit");
+                var pageInfo = PdfPageReader.Inspect(source, cancellationToken);
+                if (pageInfo is null || pageInfo.Count == 0)
+                    return Fallback(timer, "pdf_metadata_inspection_failed");
+                if (pageInfo.Count > MaxPreparedPages)
+                    return Fallback(timer, "pdf_page_count_exceeds_preparation_limit", pageInfo.Count);
                 var renderScale = PdfRenderDpi / 72d;
-                if (pageTexts.Any(page =>
+                if (pageInfo.Any(page =>
                     !double.IsFinite(page.Width) || !double.IsFinite(page.Height) ||
                     page.Width <= 0 || page.Height <= 0 ||
                     page.Width * renderScale > MaxDecodedDimension ||
                     page.Height * renderScale > MaxDecodedDimension ||
                     page.Width * page.Height * renderScale * renderScale > MaxDecodedPixels))
-                    return Fallback(timer, "pdf_page_dimensions_out_of_bounds");
-                pageNumbers = pageTexts.Select(page => page.Page).ToArray();
+                    return Fallback(timer, "pdf_page_dimensions_out_of_bounds", pageInfo.Count);
+                // This path needs page metadata only. Reject unbounded documents before text extraction.
+                pageNumbers = pageInfo.Select(page => page.Page).ToArray();
             }
             else if (mime is "image/jpeg" or "image/png" or "image/webp")
             {
@@ -113,7 +114,7 @@ public static class SalesInvoiceImagePreparation
                     dimensions.Value.Width > MaxDecodedDimension ||
                     dimensions.Value.Height > MaxDecodedDimension ||
                     (long)dimensions.Value.Width * dimensions.Value.Height > MaxDecodedPixels)
-                    return Fallback(timer, "image_dimensions_out_of_bounds");
+                    return Fallback(timer, "image_dimensions_out_of_bounds", 1);
 
                 using var codecStream = new SKMemoryStream(source);
                 using var codec = SKCodec.Create(codecStream);
@@ -130,7 +131,7 @@ public static class SalesInvoiceImagePreparation
 
                 rasterPng = EncodePng(oriented);
                 if (rasterPng.Length > MaxPreparedImageBytes)
-                    return Fallback(timer, "prepared_page_exceeds_provider_limit");
+                    return Fallback(timer, "prepared_page_exceeds_provider_limit", 1);
                 pageNumbers = [1];
             }
             else
@@ -235,46 +236,41 @@ public static class SalesInvoiceImagePreparation
 
     static SKBitmap? Orient(SKBitmap source, SKEncodedOrigin origin)
     {
-        if (origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightBottom)
-            return null; // mirrored transpose variants use the safe original-input fallback
-
-        var swapsDimensions = origin is SKEncodedOrigin.LeftBottom or SKEncodedOrigin.RightTop;
+        var originValue = (int)origin;
+        if (originValue < 1 || originValue > 8)
+            return null;
+        var swapsDimensions = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or
+            SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var width = swapsDimensions ? source.Height : source.Width;
         var height = swapsDimensions ? source.Width : source.Height;
         var result = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        using var canvas = new SKCanvas(result);
 
-        switch (origin)
+        // Exact integer pixel remapping avoids interpolation for mirrored/transposed EXIF variants.
+        // Coordinates follow the EXIF orientation table (1 through 8).
+        for (var y = 0; y < source.Height; y++)
         {
-            case SKEncodedOrigin.TopLeft:
-                break;
-            case SKEncodedOrigin.TopRight:
-                canvas.Translate(width, 0);
-                canvas.Scale(-1, 1);
-                break;
-            case SKEncodedOrigin.BottomRight:
-                canvas.Translate(width, height);
-                canvas.RotateDegrees(180);
-                break;
-            case SKEncodedOrigin.BottomLeft:
-                canvas.Translate(0, height);
-                canvas.Scale(1, -1);
-                break;
-            case SKEncodedOrigin.RightTop:
-                canvas.Translate(width, 0);
-                canvas.RotateDegrees(90);
-                break;
-            case SKEncodedOrigin.LeftBottom:
-                canvas.Translate(0, height);
-                canvas.RotateDegrees(270);
-                break;
-            default:
-                result.Dispose();
-                return null;
+            for (var x = 0; x < source.Width; x++)
+            {
+                var (targetX, targetY) = origin switch
+                {
+                    SKEncodedOrigin.TopLeft => (x, y),
+                    SKEncodedOrigin.TopRight => (source.Width - 1 - x, y),
+                    SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y),
+                    SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y),
+                    SKEncodedOrigin.LeftTop => (y, x),
+                    SKEncodedOrigin.RightTop => (source.Height - 1 - y, x),
+                    SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x),
+                    SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x),
+                    _ => (-1, -1)
+                };
+                if (targetX < 0 || targetY < 0 || targetX >= width || targetY >= height)
+                {
+                    result.Dispose();
+                    return null;
+                }
+                result.SetPixel(targetX, targetY, source.GetPixel(x, y));
+            }
         }
-
-        canvas.DrawBitmap(source, 0, 0, PixelExactSampling);
-        canvas.Flush();
         return result;
     }
 
@@ -338,10 +334,10 @@ public static class SalesInvoiceImagePreparation
         return data.ToArray();
     }
 
-    static SalesInvoiceImagePreparationResult Fallback(Stopwatch timer, string outcome)
+    static SalesInvoiceImagePreparationResult Fallback(Stopwatch timer, string outcome, int sourcePageCount = 0)
     {
         timer.Stop();
         return new SalesInvoiceImagePreparationResult(
-            Array.Empty<SalesInvoicePreparedImage>(), 0, timer.ElapsedMilliseconds, 0, true, outcome);
+            Array.Empty<SalesInvoicePreparedImage>(), sourcePageCount, timer.ElapsedMilliseconds, 0, true, outcome);
     }
 }

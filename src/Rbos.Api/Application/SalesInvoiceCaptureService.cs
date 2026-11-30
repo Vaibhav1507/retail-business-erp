@@ -173,18 +173,30 @@ public sealed class SalesInvoiceCaptureService(
             var budgetToken = requestBudget.Token;
             var providerTimer = Stopwatch.StartNew();
 
-            // All enabled readers receive the same untouched source image concurrently.
-            // Shadow readers never receive Haiku's answer and never influence its extraction.
+            // Keep the existing activation flags and provider order. Derivatives are in-memory
+            // request inputs only; the original upload remains the immutable tenant evidence.
             var geminiKey = GetSalesInvoiceGeminiShadowApiKey(cfg);
             var geminiModel = VisionProviderFallback.GetGeminiModel(cfg);
             var groqKey = GetSalesInvoiceGroqShadowApiKey(cfg);
-            var haikuTask = RunHaikuAttemptAsync(mime, bytes, budgetToken, ct);
+            var preparation = SalesInvoiceImagePreparation.Prepare(
+                mime, bytes, includeGroqOverview: groqKey is not null, cancellationToken: budgetToken);
+            var prepared = preparation.UsedFallback ? null : preparation.Images;
+            var haikuAndGeminiImages = prepared?.Where(image => image.Region != "region_overview").ToArray();
+            var groqImages = BuildGroqPreparedPagePairs(prepared);
+            var preparedBytes = prepared?.Sum(image => (long)image.Bytes.Length) ?? 0;
+            log.LogInformation(
+                "Sales invoice image preparation completed. Outcome {Outcome}, fallback reason {FallbackReason}, page count {PageCount}, duration {DurationMs}ms, prepared image count {PreparedImageCount}, prepared image bytes {PreparedImageBytes}, trace {TraceId}",
+                preparation.Outcome, preparation.UsedFallback ? preparation.Outcome : null,
+                preparation.SourcePageCount, preparation.ElapsedMilliseconds, prepared?.Count ?? 0,
+                preparedBytes, Activity.Current?.TraceId.ToString());
+
+            var haikuTask = RunHaikuAttemptAsync(mime, bytes, haikuAndGeminiImages, budgetToken, ct);
             var geminiTask = geminiKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Gemini", geminiModel, "not_enabled", null, 0))
-                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, budgetToken, ct);
+                : RunGeminiAttemptAsync(geminiKey, geminiModel, mime, bytes, haikuAndGeminiImages, budgetToken, ct);
             var groqTask = groqKey is null
                 ? Task.FromResult(new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "not_enabled", null, 0))
-                : RunGroqAttemptAsync(groqKey, mime, bytes, budgetToken, ct);
+                : RunGroqAttemptAsync(groqKey, mime, bytes, groqImages, budgetToken, ct);
 
             var attempts = await Task.WhenAll(haikuTask, geminiTask, groqTask);
             providerTimer.Stop();
@@ -348,7 +360,8 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunHaikuAttemptAsync(
-        string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
+        string mime, byte[] original, IReadOnlyList<SalesInvoicePreparedImage>? preparedImages,
+        CancellationToken budgetToken, CancellationToken requestToken)
     {
         if (!haiku.Available)
             return new SalesInvoiceProviderAttempt("Anthropic", "claude-haiku-5-5", "not_configured", null, 0);
@@ -356,7 +369,16 @@ public sealed class SalesInvoiceCaptureService(
         var timer = Stopwatch.StartNew();
         try
         {
-            var result = await ExtractWithHaikuRetryAsync(mime, original, budgetToken);
+            AnthropicSalesInvoiceResult? result;
+            try
+            {
+                result = await ExtractWithHaikuRetryAsync(mime, original, budgetToken, preparedImages);
+            }
+            catch (ProviderRequestLimitException error) when (preparedImages is { Count: > 0 })
+            {
+                log.LogWarning("Prepared Haiku input exceeded a documented request boundary; retrying the same provider with the untouched source. Limit {LimitName}.", error.LimitName);
+                result = await ExtractWithHaikuRetryAsync(mime, original, budgetToken);
+            }
             if (result?.Extraction is null || !HasUsableLines(result.Extraction))
                 return new SalesInvoiceProviderAttempt("Anthropic", result?.Model ?? "claude-haiku-5-5", "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
 
@@ -381,7 +403,9 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunGeminiAttemptAsync(
-        string apiKey, string model, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
+        string apiKey, string model, string mime, byte[] original,
+        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages,
+        CancellationToken budgetToken, CancellationToken requestToken)
     {
         var timer = Stopwatch.StartNew();
         using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
@@ -389,8 +413,17 @@ public sealed class SalesInvoiceCaptureService(
             cfg.GetValue("AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds", 10), 3, 15)));
         try
         {
-            var result = await ExtractWithGeminiAsync(
-                apiKey, model, mime, original, attemptBudget.Token);
+            JsonNode? result;
+            try
+            {
+                result = await ExtractWithGeminiAsync(
+                    apiKey, model, mime, original, preparedImages, attemptBudget.Token);
+            }
+            catch (ProviderRequestLimitException error) when (preparedImages is { Count: > 0 })
+            {
+                log.LogWarning("Prepared Gemini input exceeded a documented request boundary; retrying the same provider with the untouched source. Limit {LimitName}.", error.LimitName);
+                result = await ExtractWithGeminiAsync(apiKey, model, mime, original, null, attemptBudget.Token);
+            }
             if (!HasUsableLines(result))
                 return new SalesInvoiceProviderAttempt("Gemini", model, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
             return new SalesInvoiceProviderAttempt("Gemini", model, "success", result, timer.ElapsedMilliseconds);
@@ -415,7 +448,9 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<SalesInvoiceProviderAttempt> RunGroqAttemptAsync(
-        string apiKey, string mime, byte[] original, CancellationToken budgetToken, CancellationToken requestToken)
+        string apiKey, string mime, byte[] original,
+        IReadOnlyList<(string Mime, byte[] Bytes)>? preparedImages,
+        CancellationToken budgetToken, CancellationToken requestToken)
     {
         var timer = Stopwatch.StartNew();
         using var attemptBudget = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
@@ -423,8 +458,27 @@ public sealed class SalesInvoiceCaptureService(
             cfg.GetValue("AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds", 10), 3, 15)));
         try
         {
-            var result = await groq.ExtractInvoiceAsync(
-                [(mime, original)], Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
+            JsonNode? result;
+            if (preparedImages is { Count: > 0 })
+            {
+                try
+                {
+                    result = await groq.ExtractInvoiceAsync(
+                        preparedImages, Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token,
+                        maxImagesPerRequest: 2);
+                }
+                catch (ProviderRequestLimitException error)
+                {
+                    log.LogWarning("Prepared Groq paired input exceeded a documented request boundary; retrying the same provider with the untouched source. Limit {LimitName}.", error.LimitName);
+                    result = await groq.ExtractInvoiceAsync(
+                        [(mime, original)], Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
+                }
+            }
+            else
+            {
+                result = await groq.ExtractInvoiceAsync(
+                    [(mime, original)], Prompt, apiKey, GroqFreeTierVisionModel, attemptBudget.Token);
+            }
             if (!HasUsableLines(result))
                 return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "invalid_or_unusable_response", null, timer.ElapsedMilliseconds);
             return new SalesInvoiceProviderAttempt("Groq", GroqFreeTierVisionModel, "success", result, timer.ElapsedMilliseconds);
@@ -449,7 +503,8 @@ public sealed class SalesInvoiceCaptureService(
     }
 
     async Task<AnthropicSalesInvoiceResult?> ExtractWithHaikuRetryAsync(
-        string mime, byte[] original, CancellationToken ct)
+        string mime, byte[] original, CancellationToken ct,
+        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages = null)
     {
         const int maximumAttempts = 2;
         var timeoutSeconds = Math.Clamp(
@@ -468,7 +523,8 @@ public sealed class SalesInvoiceCaptureService(
                 var result = await haiku.ExtractAsync(
                     mime, original, BuildAnthropicResponseJsonSchema(),
                     Prompt,
-                    attemptBudget.Token);
+                    attemptBudget.Token,
+                    preparedImages);
                 if (result is not null)
                 {
                     log.LogInformation("Haiku sales-invoice attempt completed. Attempt {Attempt}, elapsed {ElapsedMs}ms, stop reason {StopReason}.",
@@ -496,6 +552,10 @@ public sealed class SalesInvoiceCaptureService(
                 log.LogWarning("Haiku sales-invoice attempt timed out. Attempt {Attempt} of {MaximumAttempts}, elapsed {ElapsedMs}ms.",
                     attempt, maximumAttempts, attemptTimer.ElapsedMilliseconds);
                 if (attempt == maximumAttempts) throw;
+            }
+            catch (ProviderRequestLimitException)
+            {
+                throw;
             }
             catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or FormatException)
             {
@@ -532,19 +592,48 @@ public sealed class SalesInvoiceCaptureService(
         new(value.ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
 
     async Task<JsonNode?> ExtractWithGeminiAsync(
-        string apiKey, string model, string mime, byte[] bytes, CancellationToken ct)
+        string apiKey, string model, string mime, byte[] bytes,
+        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages, CancellationToken ct)
     {
+        const int MaxInlineRequestBytes = 100_000_000; // Google inline-data maximum payload, base64 encoded.
+        const int MaxPreparedImagesPerRequest = SalesInvoiceImagePreparation.MaxPreparedPages * 4; // Application bound: four inputs per prepared page.
         var prompt = Prompt;
+        var parts = new JsonArray();
+        if (preparedImages is { Count: > 0 })
+        {
+            if (preparedImages.Count > MaxPreparedImagesPerRequest)
+                throw new ProviderRequestLimitException("Gemini", "application_prepared_image_count");
+            foreach (var image in preparedImages)
+            {
+                ct.ThrowIfCancellationRequested();
+                var base64 = Convert.ToBase64String(image.Bytes);
+                if (Encoding.UTF8.GetByteCount(base64) > MaxInlineRequestBytes)
+                    throw new ProviderRequestLimitException("Gemini", "inline_image_size");
+                parts.Add(new JsonObject
+                {
+                    ["inline_data"] = new JsonObject
+                    {
+                        ["mime_type"] = image.MimeType,
+                        ["data"] = base64
+                    }
+                });
+            }
+        }
+        else
+        {
+            parts.Add(new JsonObject
+            {
+                ["inline_data"] = new JsonObject
+                {
+                    ["mime_type"] = mime,
+                    ["data"] = Convert.ToBase64String(bytes)
+                }
+            });
+        }
+        parts.Add(new JsonObject { ["text"] = prompt });
         var body = new JsonObject
         {
-            ["contents"] = new JsonArray(new JsonObject
-            {
-                ["parts"] = new JsonArray
-                {
-                    new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = mime, ["data"] = Convert.ToBase64String(bytes) } },
-                    new JsonObject { ["text"] = prompt }
-                }
-            }),
+            ["contents"] = new JsonArray(new JsonObject { ["parts"] = parts }),
             ["generationConfig"] = new JsonObject
             {
                 ["responseMimeType"] = "application/json",
@@ -555,10 +644,19 @@ public sealed class SalesInvoiceCaptureService(
                 ["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "LOW" }
             }
         };
+        var requestBody = body.ToJsonString();
+        var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        if (requestBodyBytes > MaxInlineRequestBytes)
+            throw new ProviderRequestLimitException("Gemini", "serialized_inline_request_size");
+        log.LogInformation(
+            "Gemini sales-invoice request prepared. Model {Model}, image count {ImageCount}, prepared image bytes {PreparedImageBytes}, serialized request bytes {RequestBodyBytes}",
+            model, preparedImages?.Count ?? 1,
+            preparedImages?.Sum(image => (long)image.Bytes.Length) ?? bytes.LongLength,
+            requestBodyBytes);
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
         request.Headers.Add("x-goog-api-key", apiKey);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var root = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
@@ -573,6 +671,25 @@ public sealed class SalesInvoiceCaptureService(
             model, SafeTokenCount(usage?["promptTokenCount"]), SafeTokenCount(usage?["candidatesTokenCount"]));
         var text = root?["candidates"]?[0]?["content"]?["parts"]?[0]?["text"]?.GetValue<string>();
         return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+    }
+
+    static IReadOnlyList<(string Mime, byte[] Bytes)>? BuildGroqPreparedPagePairs(
+        IReadOnlyList<SalesInvoicePreparedImage>? prepared)
+    {
+        if (prepared is null) return null;
+        var pages = prepared.GroupBy(image => image.PageNumber)
+            .OrderBy(group => group.Key).ToArray();
+        if (pages.Length is 0 or > 6) return null;
+        var pairs = new List<(string Mime, byte[] Bytes)>(pages.Length * 2);
+        foreach (var page in pages)
+        {
+            var fullPage = page.SingleOrDefault(image => image.Region == "full_page");
+            var overview = page.SingleOrDefault(image => image.Region == "region_overview");
+            if (fullPage is null || overview is null) return null;
+            pairs.Add((fullPage.MimeType, fullPage.Bytes));
+            pairs.Add((overview.MimeType, overview.Bytes));
+        }
+        return pairs;
     }
 
     static bool HasUsableLines(JsonNode? value) =>

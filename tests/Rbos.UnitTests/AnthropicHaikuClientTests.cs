@@ -127,6 +127,71 @@ public sealed class AnthropicHaikuClientTests
     }
 
     [Fact]
+    public async Task RejectsPreparedImageAboveTheDocumentedBase64LimitBeforeSending()
+    {
+        var calls = 0;
+        var handler = new TestHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var prepared = new[] { new SalesInvoicePreparedImage(1, "full_page", "image/png", new byte[7_500_001], 100, 100) };
+
+        var error = await Assert.ThrowsAsync<ProviderRequestLimitException>(() =>
+            Client(http).ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF, 0xD9], new JsonObject(),
+                "Read the bill.", CancellationToken.None, prepared));
+
+        Assert.Equal("Anthropic", error.Provider);
+        Assert.Equal("per_image_base64_size", error.LimitName);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task RejectsMoreThanOneHundredPreparedImagesBeforeSending()
+    {
+        var calls = 0;
+        var handler = new TestHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var prepared = Enumerable.Range(0, 101)
+            .Select(index => new SalesInvoicePreparedImage(1, $"region_{index}", "image/png", [1], 1, 1))
+            .ToArray();
+
+        var error = await Assert.ThrowsAsync<ProviderRequestLimitException>(() =>
+            Client(http).ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF, 0xD9], new JsonObject(),
+                "Read the bill.", CancellationToken.None, prepared));
+
+        Assert.Equal("image_count", error.LimitName);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task RejectsSerializedMessagesRequestAboveThirtyTwoMegabytesBeforeSending()
+    {
+        var calls = 0;
+        var handler = new TestHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var prepared = Enumerable.Range(0, 4)
+            .Select(index => new SalesInvoicePreparedImage(1, $"region_{index}", "image/png", new byte[6_000_000], 100, 100))
+            .ToArray();
+
+        var error = await Assert.ThrowsAsync<ProviderRequestLimitException>(() =>
+            Client(http).ExtractAsync("image/jpeg", [0xFF, 0xD8, 0xFF, 0xD9], new JsonObject(),
+                "Read the bill.", CancellationToken.None, prepared));
+
+        Assert.Equal("serialized_request_size", error.LimitName);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public async Task Logs_cancellation_before_response_headers_without_logging_prompt_or_invoice_content()
     {
         var logger = new CapturingLogger<AnthropicHaikuClient>();

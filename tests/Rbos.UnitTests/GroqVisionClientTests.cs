@@ -167,6 +167,46 @@ public sealed class GroqVisionClientTests
     }
 
     [Fact]
+    public async Task RejectsAnIndividualGroqImageAboveTheTwentyMegabyteRequestBoundaryBeforeSending()
+    {
+        var calls = 0;
+        var handler = new StubHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var client = new GroqVisionClient(http, new ConfigurationBuilder().Build(), NullLogger<GroqVisionClient>.Instance);
+
+        var error = await Assert.ThrowsAsync<ProviderRequestLimitException>(() => client.ExtractInvoiceAsync(
+            [("image/png", new byte[15_000_001])], "Extract invoice", "test-key", "qwen/qwen3.8-27b",
+            CancellationToken.None));
+
+        Assert.Equal("individual_image_request_size", error.LimitName);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task RejectsSerializedGroqRequestAboveTwentyMegabytesBeforeSending()
+    {
+        var calls = 0;
+        var handler = new StubHandler(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var http = new HttpClient(handler);
+        var client = new GroqVisionClient(http, new ConfigurationBuilder().Build(), NullLogger<GroqVisionClient>.Instance);
+        var pages = Enumerable.Range(0, 3).Select(_ => ("image/png", new byte[5_000_000])).ToArray();
+
+        var error = await Assert.ThrowsAsync<ProviderRequestLimitException>(() => client.ExtractInvoiceAsync(
+            pages, "Extract invoice", "test-key", "qwen/qwen3.8-27b", CancellationToken.None));
+
+        Assert.Equal("serialized_request_size", error.LimitName);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public async Task ExtractImageAsync_WithoutApiKey_DoesNotCallProvider()
     {
         var handler = new StubHandler(_ => throw new InvalidOperationException("HTTP must not be called without a key."));

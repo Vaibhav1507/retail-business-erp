@@ -633,3 +633,83 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 - The GitHub Actions secret is reported by the owner as configured; secret values cannot be read back. After PR #131 is merged to make the workflow available on the default branch, the owner must run “Handwritten sales-bill dataset integrity” manually with `verify_encrypted_dataset=true`. That verifies the actual repository ciphertext with the configured secret on an ephemeral runner.
 - This integrity workflow performs no model/API calls, uploads no artifacts and does not produce an accuracy baseline.
 - Phase 1 remains incomplete: the 11-image pilot labels are pending human adjudication; timeout root cause and full privacy/telemetry review remain open; secure raw-response replay remains disabled. A larger 50–100 corpus is aspirational for future statistical confidence, not a blocker to use the existing 11-image pilot. Phase 2 remains gated.
+
+
+---
+
+## Phase 2 production integration checkpoint — 2026-11-30
+
+**Status:** production request-flow integration and focused engineering safeguards are now implemented on the reconciled feature branch. This supersedes the earlier statement above that Phase 2 implementation was already complete before production wiring: the earlier component/benchmark work was present, but the production service did not consume it at that point.
+
+**Branch and reconciliation**
+- Branch: `feature/phase2-sales-invoice-image-preparation`
+- PR: #133 (kept open and draft; no merge or deployment)
+- Supplied current `main`: `e0764f3fcb7e43afc53453f53a84d5cd90fd7798`
+- Reconciliation merge commit: `83b8d75f7e29155849e3e1893359a7050844e376`, with the former feature head `2a61cee8a691f5315f419a4fde86789009c3a630` and current main as its two parents.
+- The three main-only commits contributed 11 files: UX/quality/agency decision documentation plus Generate Invoice UI, tests and visual e2e files. No paths overlapped the original 18-file Phase 2 PR diff. The branch was compared against the supplied main SHA and showed zero commits behind after reconciliation.
+
+### Production flow now consumes preparation
+
+`SalesInvoiceCaptureService.ExtractAsync` runs preparation after existing request validation and provider configuration/flag resolution, within the existing request cancellation/budget token. The original upload byte array is never edited or replaced; it remains the evidence source already persisted in the tenant-scoped evidence flow. Prepared derivatives exist only in memory.
+
+- **Anthropic/Haiku:** receives full-page plus header, product-table and footer/totals images. It does not receive the original raster/PDF again when preparation succeeds. A documented-limit rejection is detected before network dispatch and falls back to the same existing Haiku retry path with the untouched original input.
+- **Gemini:** the existing configured Gemini model/key/feature flag and same concurrent shadow attempt receive full-page plus the same three broad regions. Prepared payload boundary rejection falls back to the original input through the same provider attempt.
+- **Groq:** only when its existing shadow flag/key already enables it, receives paired full-page + region-overview inputs in the existing opt-in two-image batch contract (up to six source pages). If a page pair cannot be formed or a pre-dispatch request boundary is exceeded, the same Groq attempt uses the original input.
+- Haiku remains authoritative when usable, Gemini remains first backup, Groq remains second backup only when the existing selection rules say so. Provider calls were not made as part of this engineering work.
+
+The production integration test uses in-memory HTTP handlers only and asserts prepared image counts at all three provider boundaries, with the existing original-input test asserting one untouched source image reaches Gemini/Groq when preparation falls back. A separate assertion verifies the caller's source byte array is unchanged. Tenant boundaries, evidence retention, human review, posting, response schema and the existing provider flags/model pins/retry/timeouts remain unchanged.
+
+### PDF, raster and EXIF safeguards
+
+- New `PdfPageReader.Inspect` enumerates PDF page metadata/dimensions only. The preparation stage now checks page count and each physical page size against the 200-DPI render edge/pixel budgets before any `GetWords` extraction or PDF raster render.
+- The sales-invoice Groq byte-input path applies its six-page bound and the same page-dimension preflight before text extraction/rendering. Corrupt/encrypted/open failures safely return the existing original-input fallback; cancellation is propagated.
+- The PDF tests cover page metadata/dimensions, over-limit page count, a mixed-size PDF whose oversized page is rejected before rendering, corrupt input and cancellation. A constructed encrypted-PDF fixture is **not yet present**; encrypted PDFs are handled through the same safe metadata-open exception path, but that exact regression remains pending.
+- EXIF orientations 1–8 now use exact integer remapping, including mirrored/transposed orientations 5 and 7. Unknown/unsupported values return the explicit `unsupported_exif_orientation` fallback. Eight JPEG fixtures verify dimensions and marker locations, and source bytes remain unchanged.
+
+### Provider request boundaries
+
+Limits are checked after base64 encoding and again against the final serialized UTF-8 JSON body, before `SendAsync`.
+
+| Provider path | Official direct endpoint documentation | Enforced boundary |
+|---|---|---|
+| Anthropic Messages / Haiku | 10 MB base64 per image; 100 images for the 200K-context API tier; 32 MB standard request body | 10,000,000 encoded bytes/image; 100 image blocks/request; 32,000,000 final JSON bytes |
+| Groq Qwen 3.8 27B | Maximum 3 images/request; maximum 20 MB request containing image URLs | 3 image URLs/request; each encoded image URL and final JSON body <=20,000,000 bytes |
+| Gemini Developer API | 100 MB maximum inline-data request payload | Each inline image part and final serialized JSON request <=100,000,000 bytes; maximum 96 prepared images as an application bound (24 pages × four Haiku/Gemini views), not a provider-published image-count limit |
+
+For Gemini, the code calls the Developer API `generateContent` endpoint. The separate Gemini Enterprise Agent Platform Hydrogen documentation lists different limits (3,000 image/document inputs and 256 MB inline parts); those limits are not substituted for the Developer API request envelope. No distinct per-image or image-count maximum for the Developer API/Hydrogen combination was found in the official Developer API documentation; the 100 MB overall inline request ceiling is therefore enforced as the per-part upper bound too, while the 96-image application bound is derived from our own maximum preparation output.
+
+Official documentation checked 2026-11-30:
+- Anthropic Vision request limits: https://platform.claude.com/docs/en/build-with-claude/vision
+- Groq Qwen 3.8 vision request limits: https://console.groq.com/docs/vision
+- Gemini Developer API inline data limit: https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-new-file-limits/
+- Gemini 4 Hydrogen Agent Platform limits (different API surface): https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen
+
+### Privacy-safe instrumentation
+
+Preparation logs only outcome, fallback reason, source page count, duration, prepared image count/bytes and trace ID. The provider clients log image count and final serialized request size. No image bytes, OCR/extracted values, customer fields, credentials, authorization headers, prompts or provider response bodies were added to these logs.
+
+### Accuracy reviewer gate
+
+Accuracy-mode labels marked `verified` now require non-empty first and second reviewer identities that differ case-insensitively, a verified second-review status and an explicit UTC adjudication timestamp. Existing `pending`, `uncertain`, `unreadable`, and draft labels remain in their existing states. No AI-generated draft value was promoted or marked verified. The two-human adjudication record remains field-specific; no accuracy run was repeated.
+
+### S01–S11 redaction inspection
+
+The current private originals were inspected offline against the sample-specific masks. The prior S10/S11 top masks left a handwritten customer-name strip partly visible; redaction version 2 adds header strips for both samples. The S10 printed TOTAL (visually about ₹10,020), separate handwritten ₹10,000 annotation, and S11 printed ₹5,000 TOTAL remain outside the new masks. The corresponding financial regions were visually checked in the redacted previews. S10 signatory strokes overlap the retained ₹10,000 annotation; removing all strokes without hiding the annotation is not safely possible with the current rectangular mask. This is recorded as a residual privacy limitation, not as complete signature redaction. Source photos remain unchanged; no source or redacted photos are committed to Git.
+
+### Focused regression coverage added
+
+- Production service uses prepared Haiku/Gemini/Groq request inputs and preserves original-input fallback/source bytes.
+- PDF metadata preflight, oversized page count, mixed dimensions, corrupt input and cancellation.
+- All eight EXIF orientations.
+- Anthropic per-image, image-count and final JSON boundaries.
+- Groq individual-image, image-count and final JSON boundaries.
+- Redaction v2 preserves all source files and asserts the S10/S11 financial regions remain unmasked.
+- Existing prepared Anthropic block and Groq paired-input tests are retained and reused.
+
+### Validation and remaining closure gates
+
+- The local environment used for this handover has no .NET SDK and no checked-out repository worktree. Consequently **no .NET unit/integration test command is reported as executed**. The C# tests above are added but require the owner's local SDK/CI validation.
+- The branch was updated with a CI-skip commit so this work does not trigger the repository workflows. No manual workflow dispatch, benchmark run, paid provider request, merge or deployment occurred.
+- The performance-only pilot remains the already-completed 11-sample experiment (USD 1.58 reserved exposure); it was not repeated. Accuracy remains **not validated** because the independent two-human gold-label adjudication is still pending.
+- The owner must run the focused backend tests, inspect the resulting diffs and CI, add an encrypted-PDF regression fixture if one is available, and arrange an independent technical/privacy re-review before changing this PR out of draft.
+- Phase 2 is **not declared engineering-closed** until the owner has validated the local/CI test suite and reviewers accept the production wiring, provider limits, privacy caveat and remaining test gaps.

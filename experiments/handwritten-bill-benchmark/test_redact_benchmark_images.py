@@ -28,6 +28,19 @@ class RedactionTests(unittest.TestCase):
                     for x1, y1, x2, y2 in boxes:
                         self.assertEqual((0, 0, 0), image.getpixel(((x1+x2)//2, (y1+y2)//2)))
 
+    def test_s10_s11_header_masks_cover_name_line_without_covering_financial_regions(self):
+        self.assertIn((180, 250, 750, 295), MASKS["S10"])
+        self.assertIn((180, 250, 650, 285), MASKS["S11"])
+        financial_points = {
+            "S10": [(920, 1170), (925, 1335)],  # printed TOTAL and separate handwritten amount
+            "S11": [(920, 1150)],              # printed TOTAL
+        }
+        for sample_id, points in financial_points.items():
+            for x, y in points:
+                self.assertFalse(any(x1 <= x <= x2 and y1 <= y <= y2
+                                     for x1, y1, x2, y2 in MASKS[sample_id]),
+                                 f"{sample_id} financial point {(x, y)} is masked")
+
     def test_rejects_missing_sample(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

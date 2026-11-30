@@ -1,3 +1,4 @@
+using SkiaSharp;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -98,6 +99,44 @@ public sealed class SalesInvoiceCaptureContractTests
     }
 
     [Fact]
+    public async Task ExtractAsync_SendsPreparedImagesToHaikuGeminiAndGroqWithoutChangingProviderOrder()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Anthropic:ApiKey"] = "test-anthropic-key",
+            ["Anthropic:SalesInvoiceModel"] = "claude-haiku-5-5",
+            ["Gemini:ApiKey"] = "test-gemini-key",
+            ["Gemini:SalesInvoiceShadowEnabled"] = "true",
+            ["Groq:ApiKey"] = "test-groq-key",
+            ["Groq:SalesInvoiceShadowEnabled"] = "true",
+            ["AiPerformance:SalesInvoiceTotalProviderBudgetSeconds"] = "10",
+            ["AiPerformance:SalesInvoiceShadowAttemptTimeoutSeconds"] = "5"
+        }).Build();
+        var shadowHandler = new ParallelVisionHandler();
+        var anthropicHandler = new PreparedAnthropicHandler();
+        using var shadowHttp = new HttpClient(shadowHandler);
+        using var anthropicHttp = new HttpClient(anthropicHandler);
+        var haiku = new AnthropicHaikuClient(anthropicHttp, configuration,
+            NullLogger<AnthropicHaikuClient>.Instance);
+        var groq = new GroqVisionClient(shadowHttp, configuration, NullLogger<GroqVisionClient>.Instance);
+        var service = new SalesInvoiceCaptureService(shadowHttp, haiku, groq, configuration,
+            NullLogger<SalesInvoiceCaptureService>.Instance);
+
+        var source = InvoiceLikePng();
+        var sourceBefore = source.ToArray();
+        var result = await service.ExtractAsync("image/png", source, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(sourceBefore, source);
+        Assert.NotNull(result.Value);
+        Assert.Equal(4, anthropicHandler.PreparedImageCount);
+        Assert.Equal(4, shadowHandler.GeminiImageCount);
+        Assert.Equal(2, shadowHandler.GroqImageCount);
+        Assert.True(shadowHandler.BothProvidersStarted);
+        Assert.Equal("claude-haiku-5-5", JsonNode.Parse(anthropicHandler.RequestBody!)!["model"]!.GetValue<string>());
+        Assert.Contains("candidateDifferences", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ExtractAsync_StartsGeminiAndGroqShadowReadersConcurrently()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -135,6 +174,8 @@ public sealed class SalesInvoiceCaptureContractTests
         Assert.True(handler.GeminiOutputIsBounded);
         Assert.True(handler.GroqUsesInstructMode);
         Assert.True(handler.GroqOutputIsBounded);
+        Assert.Equal(1, handler.GeminiImageCount); // Invalid source fixture safely fell back to original input.
+        Assert.Equal(1, handler.GroqImageCount);
         Assert.Equal(handler.GeminiPrompt, handler.GroqPrompt);
         Assert.Contains("Return JSON only", handler.GeminiPrompt ?? string.Empty);
     }
@@ -683,6 +724,44 @@ public sealed class SalesInvoiceCaptureContractTests
         Assert.Equal("timeout", response["providerComparison"]?["providers"]?[0]?["status"]?.GetValue<string>());
     }
 
+    private sealed class PreparedAnthropicHandler : HttpMessageHandler
+    {
+        public string? RequestBody { get; private set; }
+        public int PreparedImageCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var json = JsonNode.Parse(RequestBody)!;
+            var blocks = Assert.IsType<JsonArray>(json["messages"]?[0]?["content"]);
+            PreparedImageCount = blocks.Count(block => block?["type"]?.GetValue<string>() == "image");
+            const string extraction = """{"lines":[{"description":"Test item","quantity":1,"amount":100}]}""";
+            var response = new JsonObject
+            {
+                ["stop_reason"] = "end_turn",
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = extraction }),
+                ["usage"] = new JsonObject { ["input_tokens"] = 12, ["output_tokens"] = 14 }
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(response.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
+    static byte[] InvoiceLikePng()
+    {
+        using var bitmap = new SKBitmap(120, 200, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.White);
+        for (var y = 24; y < 176; y += 12)
+            for (var x = 12; x < 108; x += 12)
+                bitmap.SetPixel(x, y, new SKColor(20, 20, 20, 255));
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
     private sealed class ParallelVisionHandler : HttpMessageHandler
     {
         readonly TaskCompletionSource<bool> bothStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -693,6 +772,8 @@ public sealed class SalesInvoiceCaptureContractTests
         public bool GeminiOutputIsBounded { get; private set; }
         public bool GroqUsesInstructMode { get; private set; }
         public bool GroqOutputIsBounded { get; private set; }
+        public int GeminiImageCount { get; private set; }
+        public int GroqImageCount { get; private set; }
         public string? GeminiPrompt { get; private set; }
         public string? GroqPrompt { get; private set; }
 
@@ -710,13 +791,19 @@ public sealed class SalesInvoiceCaptureContractTests
             {
                 GeminiUsesLowThinking = requestJson["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>() == "LOW";
                 GeminiOutputIsBounded = requestJson["generationConfig"]?["maxOutputTokens"]?.GetValue<int>() == 8192;
-                GeminiPrompt = requestJson["contents"]?[0]?["parts"]?[1]?["text"]?.GetValue<string>();
+                var geminiParts = Assert.IsType<JsonArray>(requestJson["contents"]?[0]?["parts"]);
+                GeminiImageCount = geminiParts.Count(part => part?["inline_data"] is JsonObject);
+                GeminiPrompt = geminiParts.OfType<JsonObject>()
+                    .Select(part => part["text"]?.GetValue<string>()).FirstOrDefault(text => text is not null);
             }
             else
             {
                 GroqUsesInstructMode = requestJson["reasoning_effort"]?.GetValue<string>() == "none";
                 GroqOutputIsBounded = requestJson["max_completion_tokens"]?.GetValue<int>() == 8192;
-                GroqPrompt = requestJson["messages"]?[0]?["content"]?[0]?["text"]?.GetValue<string>();
+                var groqParts = Assert.IsType<JsonArray>(requestJson["messages"]?[0]?["content"]);
+                GroqImageCount = groqParts.Count(part => part?["type"]?.GetValue<string>() == "image_url");
+                GroqPrompt = groqParts.OfType<JsonObject>()
+                    .Select(part => part["text"]?.GetValue<string>()).FirstOrDefault(text => text is not null);
             }
             var extraction = "{\"lines\":[{\"description\":\"Test item\",\"quantity\":1,\"amount\":100}]}";
             var body = isGemini

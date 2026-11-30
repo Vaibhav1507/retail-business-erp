@@ -17,12 +17,13 @@ EXPECTED = {
     "S10": (1152, 1536),
     "S11": (1152, 1536),
 }
-REDACTION_VERSION = "rbos-sales-bills-redaction-v1"
+REDACTION_VERSION = "rbos-sales-bills-redaction-v2"
 
 # Coordinates are x1,y1,x2,y2 in original pixel space.
 # Masks remove customer identity/contact/tax fields, phone numbers and signatures.
-# Invoice number/date, product rows, financial columns, printed TOTAL and the separate
-# S10 signatory-area amount annotation are intentionally retained.
+# S10/S11 received additional header strips after source inspection found handwriting above
+# the original top masks. Financial columns and printed TOTAL values remain visible; S10's
+# separate signatory-area amount annotation is intentionally retained with adjacent ink.
 MASKS = {
     "S01": [(40,460,820,505),(40,545,820,665),(40,1240,520,1325),(500,1240,740,1325)],
     "S02": [(40,475,820,520),(280,535,820,680),(220,585,820,680),(40,1300,520,1380),(520,1300,780,1380)],
@@ -33,8 +34,8 @@ MASKS = {
     "S07": [(45,505,820,550),(45,585,820,715),(40,1320,520,1400),(590,1320,800,1400)],
     "S08": [(45,495,820,540),(45,580,820,710),(40,1300,520,1385),(560,1300,800,1385)],
     "S09": [(45,500,820,545),(45,575,820,700),(40,1250,520,1340),(600,1250,790,1340)],
-    "S10": [(0,290,1152,385),(0,1260,740,1536),(760,1400,1152,1536)],
-    "S11": [(0,280,1152,365),(0,1210,1152,1536)],
+    "S10": [(0,290,1152,385),(180,250,750,295),(0,1260,740,1536),(760,1400,1152,1536)],
+    "S11": [(0,280,1152,365),(180,250,650,285),(0,1210,1152,1536)],
 }
 
 def redact_dataset(input_dir: Path, output_dir: Path) -> list[dict]:

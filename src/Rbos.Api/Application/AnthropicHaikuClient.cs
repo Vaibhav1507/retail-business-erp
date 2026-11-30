@@ -41,7 +41,9 @@ public sealed class AnthropicHaikuClient(
 {
     const string MessagesEndpoint = "https://api.anthropic.com/v1/messages";
     const string DefaultApiVersion = "2023-06-01";
-    const int MaxBase64ImageBytes = 10_000_000;
+    const int MaxBase64ImageBytes = 10_000_000; // Anthropic first-party API: 10 MB per image, base64 encoded.
+    const int MaxImagesPerRequest = 100; // Haiku context tier: 200k-token model request cap.
+    const int MaxSerializedRequestBytes = 32_000_000; // Standard direct Messages API endpoint limit.
 
     public string Model =>
         configuration["Anthropic:SalesInvoiceModel"] ??
@@ -87,6 +89,14 @@ public sealed class AnthropicHaikuClient(
         var content = new JsonArray();
         if (preparedImages is { Count: > 0 })
         {
+            if (preparedImages.Count > MaxImagesPerRequest)
+                throw new ProviderRequestLimitException("Anthropic", "image_count");
+            foreach (var image in preparedImages)
+            {
+                var encodedLength = ((long)image.Bytes.Length + 2) / 3 * 4;
+                if (encodedLength > MaxBase64ImageBytes)
+                    throw new ProviderRequestLimitException("Anthropic", "per_image_base64_size");
+            }
             // All pages are represented by full-page lossless images plus their regions.
             // The untouched PDF remains in tenant-scoped evidence storage, not model payloads.
             foreach (var image in preparedImages)
@@ -143,6 +153,8 @@ public sealed class AnthropicHaikuClient(
             configuration["Anthropic:ApiVersion"] ?? DefaultApiVersion);
         var requestBody = body.ToJsonString();
         var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        if (requestBodyBytes > MaxSerializedRequestBytes)
+            throw new ProviderRequestLimitException("Anthropic", "serialized_request_size");
         request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
 
         logger.LogInformation(

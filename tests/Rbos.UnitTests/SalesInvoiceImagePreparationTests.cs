@@ -1,3 +1,4 @@
+using System.Text;
 using Rbos.Api.Application;
 using SkiaSharp;
 
@@ -97,6 +98,38 @@ public sealed class SalesInvoiceImagePreparationTests
         Assert.StartsWith("image_dimensions_out_of_bounds", result.Outcome);
     }
 
+    [Theory]
+    [InlineData(1, 160, 240)]
+    [InlineData(2, 160, 240)]
+    [InlineData(3, 160, 240)]
+    [InlineData(4, 160, 240)]
+    [InlineData(5, 240, 160)]
+    [InlineData(6, 240, 160)]
+    [InlineData(7, 240, 160)]
+    [InlineData(8, 240, 160)]
+    public void Prepare_JpegExifOrientation_TransformsAllEightOrientations(int orientation, int expectedWidth, int expectedHeight)
+    {
+        var source = JpegWithExifOrientation(orientation);
+        var before = source.ToArray();
+
+        var result = SalesInvoiceImagePreparation.Prepare("image/jpeg", source, includeGroqOverview: false);
+
+        Assert.False(result.UsedFallback);
+        Assert.Equal("prepared", result.Outcome);
+        Assert.Equal(before, source);
+        var fullPage = Assert.Single(result.Images.Where(image => image.Region == "full_page"));
+        Assert.Equal((expectedWidth, expectedHeight), (fullPage.Width, fullPage.Height));
+        using var oriented = SKBitmap.Decode(fullPage.Bytes);
+        Assert.NotNull(oriented);
+        foreach (var marker in ExifMarkers())
+        {
+            var (x, y) = MapExifPoint(marker.X, marker.Y, 160, 240, orientation);
+            var actual = oriented.GetPixel(x, y);
+            Assert.True(ColorDistance(actual, marker.Color) < 130,
+                $"EXIF orientation {orientation} lost/moved marker from ({marker.X},{marker.Y}) to ({x},{y}).");
+        }
+    }
+
     [Fact]
     public void Prepare_HonoursCancellation()
     {
@@ -106,6 +139,58 @@ public sealed class SalesInvoiceImagePreparationTests
         Assert.Throws<OperationCanceledException>(() =>
             SalesInvoiceImagePreparation.Prepare("image/png", [1, 2, 3], cancellationToken: cancellation.Token));
     }
+
+    static byte[] JpegWithExifOrientation(int orientation)
+    {
+        using var bitmap = new SKBitmap(160, 240, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.White);
+        foreach (var marker in ExifMarkers())
+        {
+            for (var y = marker.Y - 10; y <= marker.Y + 10; y++)
+                for (var x = marker.X - 10; x <= marker.X + 10; x++)
+                    bitmap.SetPixel(x, y, marker.Color);
+        }
+        // Add many small marks so the source is never classified as a blank/low-content page.
+        for (var y = 70; y < 170; y += 12)
+            for (var x = 50; x < 110; x += 12)
+                bitmap.SetPixel(x, y, new SKColor(20, 20, 20, 255));
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 100);
+        var jpeg = data.ToArray();
+
+        // Little-endian TIFF IFD with a single Orientation (0x0112, SHORT, count=1) tag.
+        byte[] tiff = [0x49,0x49,0x2A,0x00,0x08,0x00,0x00,0x00,0x01,0x00,
+            0x12,0x01,0x03,0x00,0x01,0x00,0x00,0x00,(byte)orientation,0x00,0x00,0x00,
+            0x00,0x00,0x00,0x00];
+        var payload = Encoding.ASCII.GetBytes("Exif\\0\\0").Concat(tiff).ToArray();
+        var segmentLength = payload.Length + 2;
+        byte[] segment = [0xFF,0xE1,(byte)(segmentLength >> 8),(byte)(segmentLength & 0xFF), .. payload];
+        return jpeg.Take(2).Concat(segment).Concat(jpeg.Skip(2)).ToArray();
+    }
+
+    static (int X, int Y, SKColor Color)[] ExifMarkers() =>
+    [
+        (30, 40, SKColors.Red),
+        (130, 40, SKColors.Green),
+        (30, 200, SKColors.Blue),
+        (130, 200, SKColors.Yellow)
+    ];
+
+    static (int X, int Y) MapExifPoint(int x, int y, int width, int height, int orientation) => orientation switch
+    {
+        1 => (x, y),
+        2 => (width - 1 - x, y),
+        3 => (width - 1 - x, height - 1 - y),
+        4 => (x, height - 1 - y),
+        5 => (y, x),
+        6 => (height - 1 - y, x),
+        7 => (height - 1 - y, width - 1 - x),
+        8 => (y, width - 1 - x),
+        _ => throw new ArgumentOutOfRangeException(nameof(orientation))
+    };
+
+    static int ColorDistance(SKColor actual, SKColor expected) =>
+        Math.Abs(actual.Red - expected.Red) + Math.Abs(actual.Green - expected.Green) + Math.Abs(actual.Blue - expected.Blue);
 
     static byte[] InvoiceLikePng()
     {

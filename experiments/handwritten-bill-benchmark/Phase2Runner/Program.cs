@@ -259,8 +259,10 @@ internal static class Program
                 Get(row,"verified_at_utc"),Get(row,"second_reviewer"),Get(row,"second_review_status").ToLowerInvariant());
             if (label.Sample.Length == 0 || label.Path.Length == 0) continue;
             if (status == "verified" && (label.Reviewer.Length == 0 || label.VerifiedAt.Length == 0 ||
-                label.SecondReviewer.Length == 0 || label.SecondStatus != "verified"))
-                throw new InvalidDataException($"Two-reviewer metadata missing for {label.Sample}/{label.Path}.");
+                label.SecondReviewer.Length == 0 || label.SecondStatus != "verified" ||
+                string.Equals(label.Reviewer.Trim(), label.SecondReviewer.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                !IsExplicitUtcTimestamp(label.VerifiedAt)))
+                throw new InvalidDataException($"Two distinct reviewers and a UTC adjudication timestamp are required for {label.Sample}/{label.Path}.");
             labels.Add(label);
         }
         var scored = labels.Where(x=>x.Status=="verified" && !Excluded(x.Path)).ToArray();
@@ -270,6 +272,11 @@ internal static class Program
         if (missing.Length > 0) throw new InvalidDataException("Every sample needs at least one verified non-PII label. Missing: "+string.Join(",",missing));
         return labels;
     }
+
+    static bool IsExplicitUtcTimestamp(string value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp) &&
+        timestamp.Offset == TimeSpan.Zero &&
+        (value.EndsWith("Z", StringComparison.OrdinalIgnoreCase) || value.EndsWith("+00:00", StringComparison.Ordinal));
 
     static bool Excluded(string path) =>
         path.Contains("customerName",StringComparison.OrdinalIgnoreCase) ||

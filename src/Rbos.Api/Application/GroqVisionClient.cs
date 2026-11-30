@@ -93,8 +93,15 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
             ct.ThrowIfCancellationRequested();
             if (mime == "application/pdf")
             {
+                var pdfInfo = PdfPageReader.Inspect(bytes, ct);
+                if (pdfInfo is null || pdfInfo.Count is 0 or > 6) return null;
+                const double renderScale = 200d / 72d;
+                if (pdfInfo.Any(page => !double.IsFinite(page.Width) || !double.IsFinite(page.Height) ||
+                    page.Width <= 0 || page.Height <= 0 || page.Width * renderScale > 8000 ||
+                    page.Height * renderScale > 8000 ||
+                    page.Width * page.Height * renderScale * renderScale > 12_000_000)) return null;
                 var pdfPages = PdfPageReader.Read(bytes);
-                if (pdfPages is null || pdfPages.Count is 0 or > 6) return null;
+                if (pdfPages is null || pdfPages.Count != pdfInfo.Count) return null;
                 foreach (var page in pdfPages)
                 {
                     var png = PdfPageReader.RenderPng(bytes, page.Page);
@@ -227,6 +234,15 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         var key = apiKeyOverride ?? cfg["Groq:ApiKey"];
         if (string.IsNullOrWhiteSpace(key)) return null;
 
+        // qwen/qwen3.8-27b documents at most three images and a 20 MB image-request boundary.
+        if (images.Count is < 1 or > 3)
+            throw new ProviderRequestLimitException("Groq", "image_count");
+        foreach (var image in images)
+        {
+            var prefixEnd = image.IndexOf(",base64,", StringComparison.Ordinal);
+            if (prefixEnd < 0 || Encoding.UTF8.GetByteCount(image[(prefixEnd + 8)..]) > 20_000_000)
+                throw new ProviderRequestLimitException("Groq", "individual_image_request_size");
+        }
         var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = prompt } };
         foreach (var image in images)
         {
@@ -258,9 +274,17 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
             body["reasoning_effort"] = "none";
         }
 
+        var requestBody = body.ToJsonString();
+        var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        if (requestBodyBytes > 20_000_000)
+            throw new ProviderRequestLimitException("Groq", "serialized_request_size");
+        log.LogInformation(
+            "Groq vision request prepared. Model {Model}, image count {ImageCount}, serialized request bytes {RequestBodyBytes}",
+            modelOverride ?? Model, images.Count, requestBodyBytes);
+
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
 
         using var response = await http.SendAsync(request, ct);
         var responseBody = await response.Content.ReadAsStringAsync(ct);

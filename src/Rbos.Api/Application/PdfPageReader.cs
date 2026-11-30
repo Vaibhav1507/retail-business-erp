@@ -6,6 +6,38 @@ namespace Rbos.Api.Application;
 public static class PdfPageReader
 {
     public sealed record PageText(int Page, List<List<string>> Rows, bool NeedsOcr, double Width, double Height);
+    public sealed record PageInfo(int Page, double Width, double Height);
+
+    /// <summary>
+    /// Inspects only the PDF catalog/page tree and physical page boxes. It deliberately does not
+    /// enumerate words or decode page contents, so page-count and render-resource checks can run
+    /// before expensive text extraction or raster rendering.
+    /// </summary>
+    public static List<PageInfo>? Inspect(byte[] bytes, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(bytes);
+            var pages = new List<PageInfo>();
+            foreach (var page in doc.GetPages())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                pages.Add(new PageInfo(page.Number, page.Width, page.Height));
+            }
+            return pages;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // Includes malformed and encrypted PDFs. Callers retain the untouched source fallback.
+            return null;
+        }
+    }
+
 
     public static List<PageText>? Read(byte[] bytes)
     {
