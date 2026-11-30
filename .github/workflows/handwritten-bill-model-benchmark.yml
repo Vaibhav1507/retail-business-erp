@@ -1,57 +1,90 @@
-name: Handwritten sales bill model benchmark
+name: Handwritten sales-bill Phase 2 image-input benchmark
+
 on:
   workflow_dispatch:
     inputs:
       authorize_paid_benchmark_calls:
-        description: Authorize up to 22 paid model requests (11 Haiku + 11 Gemini)
+        description: Authorize the performance-only Haiku pilot (up to 132 requests; 3.00 USD reserved-exposure hard cap)
         required: true
         type: boolean
         default: false
-      run_label:
-        description: Optional label for this run
-        required: false
+      max_spend_usd:
+        description: Maximum reserved request exposure in USD (hard maximum 3.00)
+        required: true
         type: string
-        default: haiku-vs-gemini-11-bills
+        default: "3.00"
+      run_label:
+        description: Label for this benchmark run
+        required: true
+        type: string
+        default: phase2-haiku-performance-only-v1
+
 permissions:
   contents: read
+
 concurrency:
-  group: handwritten-bill-model-benchmark
+  group: handwritten-sales-bill-phase2-image-benchmark
   cancel-in-progress: false
+
 jobs:
   benchmark:
-    if: ${{ inputs.authorize_paid_benchmark_calls == true }}
+    if: ${{ inputs.authorize_paid_benchmark_calls == true && github.ref == 'refs/heads/feature/phase2-sales-invoice-image-preparation' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
           cache: pip
-      - name: Install pinned dependencies
-        run: python -m pip install -r experiments/handwritten-bill-benchmark/requirements.txt
-      - name: Download private redacted image bundle
-        env:
-          DATA_URL: ${{ secrets.HANDWRITTEN_BILLS_ARCHIVE_URL }}
+          cache-dependency-path: experiments/handwritten-bill-benchmark/requirements-dataset.txt
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install pinned dataset dependencies and test redaction code
+        working-directory: experiments/handwritten-bill-benchmark
         run: |
-          test -n "$DATA_URL" || { echo 'Missing HANDWRITTEN_BILLS_ARCHIVE_URL secret'; exit 1; }
-          curl --fail --silent --show-error --location --max-time 180 "$DATA_URL" --output /tmp/handwritten-bills.zip
-          python experiments/handwritten-bill-benchmark/prepare_dataset.py /tmp/handwritten-bills.zip /tmp/handwritten-bills
-      - name: Run Haiku then Gemini sequentially
+          python -m pip install -r requirements-dataset.txt
+          python -m unittest -v test_dataset_crypto.py test_redact_benchmark_images.py
+      - name: Build isolated Phase 2 benchmark runner
+        run: dotnet build experiments/handwritten-bill-benchmark/Phase2Runner/Phase2Runner.csproj --configuration Release --nologo
+      - name: Decrypt source dataset and create redacted PNGs
+        env:
+          HANDWRITTEN_BILLS_AES256_KEY: ${{ secrets.HANDWRITTEN_BILLS_AES256_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$HANDWRITTEN_BILLS_AES256_KEY" || { echo "Missing HANDWRITTEN_BILLS_AES256_KEY repository secret"; exit 1; }
+          rm -rf /tmp/rbos-handwritten-bills /tmp/rbos-redacted-bills /tmp/rbos-phase2-results
+          python experiments/handwritten-bill-benchmark/dataset_crypto.py \
+            --encrypted experiments/handwritten-bill-benchmark/private-dataset-v1.enc \
+            --output /tmp/rbos-handwritten-bills
+          python experiments/handwritten-bill-benchmark/redact_benchmark_images.py \
+            --input /tmp/rbos-handwritten-bills \
+            --output /tmp/rbos-redacted-bills
+          test "$(find /tmp/rbos-redacted-bills -maxdepth 1 -type f -name 'S*.png' | wc -l)" -eq 11
+      - name: Run Haiku-only six-variant performance pilot
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          BENCHMARK_LABEL: ${{ inputs.run_label }}
-        run: python experiments/handwritten-bill-benchmark/run_benchmark.py --images /tmp/handwritten-bills --output results/handwritten-bill-benchmark
-      - name: Add summary to Actions run
+          BENCHMARK_PAID_CALLS_AUTHORIZED: "true"
+          MAX_SPEND_USD: ${{ inputs.max_spend_usd }}
+          RUN_LABEL: ${{ inputs.run_label }}
+        run: |
+          set -euo pipefail
+          dotnet run --no-build --configuration Release \
+            --project experiments/handwritten-bill-benchmark/Phase2Runner/Phase2Runner.csproj -- \
+            --images /tmp/rbos-redacted-bills \
+            --mode performance-only \
+            --output /tmp/rbos-phase2-results \
+            --max-spend-usd "$MAX_SPEND_USD" \
+            --run-label "$RUN_LABEL"
+      - name: Add metrics-only summary to Actions
         if: always()
         run: |
-          if [ -f results/handwritten-bill-benchmark/summary.md ]; then cat results/handwritten-bill-benchmark/summary.md >> "$GITHUB_STEP_SUMMARY"; else echo 'No summary produced; inspect failed step.' >> "$GITHUB_STEP_SUMMARY"; fi
-      - name: Upload extracted fields and metrics (no source images)
-        if: always() && hashFiles('results/handwritten-bill-benchmark/**') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: handwritten-bill-haiku-gemini-${{ github.run_id }}
-          path: results/handwritten-bill-benchmark/
-          if-no-files-found: error
-          retention-days: 7
+          if [ -f /tmp/rbos-phase2-results/summary.md ]; then
+            cat /tmp/rbos-phase2-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No benchmark summary produced. Check the failed step. Performance-only mode does not load gold labels or make accuracy claims." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Remove all decrypted, redacted and result files
+        if: always()
+        run: rm -rf /tmp/rbos-handwritten-bills /tmp/rbos-redacted-bills /tmp/rbos-phase2-results

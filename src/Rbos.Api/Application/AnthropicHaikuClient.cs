@@ -41,7 +41,9 @@ public sealed class AnthropicHaikuClient(
 {
     const string MessagesEndpoint = "https://api.anthropic.com/v1/messages";
     const string DefaultApiVersion = "2023-06-01";
-    const int MaxBase64ImageBytes = 10_000_000;
+    const int MaxBase64ImageBytes = 10_000_000; // Anthropic first-party API: 10 MB per image, base64 encoded.
+    const int MaxImagesPerRequest = 100; // Haiku context tier: 200k-token model request cap.
+    const int MaxSerializedRequestBytes = 32_000_000; // Standard direct Messages API endpoint limit.
 
     public string Model =>
         configuration["Anthropic:SalesInvoiceModel"] ??
@@ -60,7 +62,8 @@ public sealed class AnthropicHaikuClient(
         byte[] originalDocument,
         JsonObject responseSchema,
         string extractionPrompt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<SalesInvoicePreparedImage>? preparedImages = null)
     {
         var apiKey = ConfiguredApiKey;
         if (string.IsNullOrWhiteSpace(apiKey)) return null;
@@ -69,9 +72,10 @@ public sealed class AnthropicHaikuClient(
         if (mime is not ("image/jpeg" or "image/png" or "image/webp" or "application/pdf"))
             throw new ArgumentOutOfRangeException(nameof(mime), "Unsupported Anthropic vision media type.");
 
-        var base64Document = Convert.ToBase64String(originalDocument);
+        var includeOriginalDocument = preparedImages is not { Count: > 0 };
+        var base64Document = includeOriginalDocument ? Convert.ToBase64String(originalDocument) : "";
         var base64DocumentBytes = Encoding.UTF8.GetByteCount(base64Document);
-        if (mime.StartsWith("image/", StringComparison.Ordinal) &&
+        if (includeOriginalDocument && mime.StartsWith("image/", StringComparison.Ordinal) &&
             base64DocumentBytes > MaxBase64ImageBytes)
         {
             logger.LogWarning(
@@ -82,21 +86,47 @@ public sealed class AnthropicHaikuClient(
                 "The encoded image exceeds Anthropic's direct Messages API per-image limit.");
         }
 
-        var source = new JsonObject
+        var content = new JsonArray();
+        if (preparedImages is { Count: > 0 })
         {
-            ["type"] = "base64",
-            ["media_type"] = mime,
-            ["data"] = base64Document
-        };
-        var sourceBlock = mime == "application/pdf"
-            ? new JsonObject { ["type"] = "document", ["source"] = source }
-            : new JsonObject { ["type"] = "image", ["source"] = source };
-
-        var content = new JsonArray
+            if (preparedImages.Count > MaxImagesPerRequest)
+                throw new ProviderRequestLimitException("Anthropic", "image_count");
+            foreach (var image in preparedImages)
+            {
+                var encodedLength = ((long)image.Bytes.Length + 2) / 3 * 4;
+                if (encodedLength > MaxBase64ImageBytes)
+                    throw new ProviderRequestLimitException("Anthropic", "per_image_base64_size");
+            }
+            // All pages are represented by full-page lossless images plus their regions.
+            // The untouched PDF remains in tenant-scoped evidence storage, not model payloads.
+            foreach (var image in preparedImages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                content.Add(new JsonObject
+                {
+                    ["type"] = "image",
+                    ["source"] = new JsonObject
+                    {
+                        ["type"] = "base64",
+                        ["media_type"] = image.MimeType,
+                        ["data"] = Convert.ToBase64String(image.Bytes)
+                    }
+                });
+            }
+        }
+        else
         {
-            sourceBlock,
-            new JsonObject { ["type"] = "text", ["text"] = extractionPrompt }
-        };
+            var source = new JsonObject
+            {
+                ["type"] = "base64",
+                ["media_type"] = mime,
+                ["data"] = base64Document
+            };
+            content.Add(mime == "application/pdf"
+                ? new JsonObject { ["type"] = "document", ["source"] = source }
+                : new JsonObject { ["type"] = "image", ["source"] = source });
+        }
+        content.Add(new JsonObject { ["type"] = "text", ["text"] = extractionPrompt });
         var body = new JsonObject
         {
             ["model"] = Model,
@@ -123,6 +153,8 @@ public sealed class AnthropicHaikuClient(
             configuration["Anthropic:ApiVersion"] ?? DefaultApiVersion);
         var requestBody = body.ToJsonString();
         var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        if (requestBodyBytes > MaxSerializedRequestBytes)
+            throw new ProviderRequestLimitException("Anthropic", "serialized_request_size");
         request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
 
         logger.LogInformation(

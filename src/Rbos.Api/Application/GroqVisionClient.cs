@@ -70,25 +70,38 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         string prompt,
         string freeTierApiKey,
         string freeTierModel,
-        CancellationToken ct) =>
-        ExtractInvoiceCoreAsync(pages, prompt, freeTierApiKey, freeTierModel, ct);
+        CancellationToken ct,
+        int maxImagesPerRequest = 3) =>
+        ExtractInvoiceCoreAsync(pages, prompt, freeTierApiKey, freeTierModel, ct, maxImagesPerRequest);
 
     async Task<JsonNode?> ExtractInvoiceCoreAsync(
         IReadOnlyList<(string Mime, byte[] Bytes)> pages,
         string prompt,
         string? apiKey,
         string model,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxImagesPerRequest = 3)
     {
-        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 or > 6) return null;
+        if (maxImagesPerRequest is < 1 or > 3) return null;
+        // Default/general extraction retains its existing six-image input cap. The
+        // prepared sales-invoice path sends two paired images per source page (up to 6 pages).
+        var maxInputImages = maxImagesPerRequest == 2 ? 12 : 6;
+        if (string.IsNullOrWhiteSpace(apiKey) || pages.Count is 0 || pages.Count > maxInputImages) return null;
         var images = new List<string>();
         foreach (var (mime, bytes) in pages)
         {
             ct.ThrowIfCancellationRequested();
             if (mime == "application/pdf")
             {
+                var pdfInfo = PdfPageReader.Inspect(bytes, ct);
+                if (pdfInfo is null || pdfInfo.Count is 0 or > 6) return null;
+                const double renderScale = 200d / 72d;
+                if (pdfInfo.Any(page => !double.IsFinite(page.Width) || !double.IsFinite(page.Height) ||
+                    page.Width <= 0 || page.Height <= 0 || page.Width * renderScale > 8000 ||
+                    page.Height * renderScale > 8000 ||
+                    page.Width * page.Height * renderScale * renderScale > 12_000_000)) return null;
                 var pdfPages = PdfPageReader.Read(bytes);
-                if (pdfPages is null || pdfPages.Count is 0 or > 6) return null;
+                if (pdfPages is null || pdfPages.Count != pdfInfo.Count) return null;
                 foreach (var page in pdfPages)
                 {
                     var png = PdfPageReader.RenderPng(bytes, page.Page);
@@ -101,12 +114,17 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
                 if (mime is not ("image/jpeg" or "image/png" or "image/webp")) return null;
                 images.Add("data:" + mime + ";base64," + Convert.ToBase64String(bytes));
             }
-            if (images.Count > 6) return null;
+            if (images.Count > maxInputImages) return null;
         }
 
-        var batches = images.Chunk(3).ToArray();
-        var partials = await Task.WhenAll(batches.Select(batch =>
-            CallAsync(batch, prompt, ct, apiKey, model)));
+        var partials = new List<JsonNode?>();
+        // Prepared sales-invoice input is ordered as [full page, region overview] per page.
+        // Pairing preserves each page's context and avoids duplicate row merges.
+        foreach (var batch in images.Chunk(maxImagesPerRequest))
+        {
+            ct.ThrowIfCancellationRequested();
+            partials.Add(await CallAsync(batch, prompt, ct, apiKey, model));
+        }
         return MergeInvoicePageResults(partials);
     }
 
@@ -216,6 +234,15 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
         var key = apiKeyOverride ?? cfg["Groq:ApiKey"];
         if (string.IsNullOrWhiteSpace(key)) return null;
 
+        // qwen/qwen3.8-27b documents at most three images and a 20 MB image-request boundary.
+        if (images.Count is < 1 or > 3)
+            throw new ProviderRequestLimitException("Groq", "image_count");
+        foreach (var image in images)
+        {
+            var prefixEnd = image.IndexOf(",base64,", StringComparison.Ordinal);
+            if (prefixEnd < 0 || Encoding.UTF8.GetByteCount(image[(prefixEnd + 8)..]) > 20_000_000)
+                throw new ProviderRequestLimitException("Groq", "individual_image_request_size");
+        }
         var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = prompt } };
         foreach (var image in images)
         {
@@ -247,9 +274,17 @@ public sealed class GroqVisionClient(HttpClient http, IConfiguration cfg, ILogge
             body["reasoning_effort"] = "none";
         }
 
+        var requestBody = body.ToJsonString();
+        var requestBodyBytes = Encoding.UTF8.GetByteCount(requestBody);
+        if (requestBodyBytes > 20_000_000)
+            throw new ProviderRequestLimitException("Groq", "serialized_request_size");
+        log.LogInformation(
+            "Groq vision request prepared. Model {Model}, image count {ImageCount}, serialized request bytes {RequestBodyBytes}",
+            modelOverride ?? Model, images.Count, requestBodyBytes);
+
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
 
         using var response = await http.SendAsync(request, ct);
         var responseBody = await response.Content.ReadAsStringAsync(ct);

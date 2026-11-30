@@ -19,15 +19,95 @@
 
 **Exit status: CLOSED by owner acceptance of the above limitations.** Phase 2 is authorised to begin. Phase 2 must preserve these caveats: use the 11 existing images; do not invent verified labels or accuracy scores; compare image-input variants on identical samples; report engineering/latency/resource outcomes where ground truth is unavailable. Full-page context must always accompany header, product-table and footer/totals crops. Keep prompt/schema, model/effort, validation, UI, provider order/fallback, accounting and posting unchanged.
 
+
+## Phase 2 implementation — image preparation and intelligent crop inputs (2026-11-29)
+
+**Working branch:** `feature/phase2-sales-invoice-image-preparation`  
+**Implementation status:** Phase 2 engineering implementation complete on the feature branch; final code CI passed; controlled provider benchmark pending  
+**Merge/deployment status:** not merged; not deployed
+
+### Scope delivered in source
+
+- Added `SalesInvoiceImagePreparation` as a transient preprocessing stage in the sales-invoice capture path.
+- Raster uploads are decoded, EXIF-oriented and re-encoded losslessly as PNG derivatives. Mirrored EXIF orientations that are not transformed safely fall back to the original input. The source byte array is not modified.
+- PDF uploads render every page through the existing `PdfPageReader` at its current 200 DPI setting. When preparation succeeds, providers receive those full-page renders and crops rather than a duplicate copy of the PDF; the original PDF remains unchanged in tenant-scoped evidence storage.
+- Every prepared page contains a full-page image and three broad, overlapping, full-width regions:
+  - Header: 0–40% of page height.
+  - Product table: 18–90%.
+  - Footer/totals: 62–100%.
+- The overlaps are intentionally generous and are not template-specific boundaries. The full page remains in every prepared variant so wrapped rows or fields near crop edges can be recovered from context.
+- When the Groq shadow reader is enabled, a stacked `region_overview` derivative contains the same three region crops in source order. Haiku and Gemini receive the full-page image plus the three individual regions. Groq receives the full page plus the overview because the configured Groq vision model is constrained to three images per request; this avoids splitting one page across separate extraction calls and accidentally duplicating rows during merge. The overview is not built when Groq shadow is disabled.
+- The preparation result exposes deterministic selectors for original-only, full-page-only, full+header, full+table, full+footer, and full+all-regions benchmark variants.
+
+### Safety and processing decisions
+
+- Original upload remains the immutable, tenant-scoped evidence already persisted by `SalesInvoiceEvidenceService`; derivatives are in-memory model inputs only and are not persisted.
+- No blind upscaling, sharpening, contrast/brightness adjustment or deskew is applied. Those transformations remain disabled because no independently verified labels exist to show that they improve handwriting readability without damaging strokes or changing written values.
+- Raster decode is preflighted against 8,000-pixel dimensions and 12-megapixel area. A conservative sampled-pixel check rejects effectively uniform/blank pages but is not treated as a handwriting-confidence score. Prepared images are bounded to 7,000,000 bytes each (keeping base64 image blocks below the existing Anthropic per-image guard); the actual aggregate image payload selected for each provider is bounded to 12 MiB. PDFs are bounded to 24 pages, their physical dimensions are checked against the 200-DPI render size before native rendering, and pages are rendered one at a time rather than retaining all rendered page bitmaps/PNGs concurrently. Unsafe or unsupported inputs fall back to the existing original-input provider path.
+- If preparation fails, it returns a safe fallback outcome instead of failing the invoice extraction. Cancellation is still propagated.
+- No prompt, response schema, model, effort, retry budget, validation, UI, accounting or posting behavior was changed.
+- Bitmap copies now specify nearest-neighbour sampling explicitly, matching the prior pixel-preserving behaviour while removing the three deprecated draw overloads from this component. The optional Groq stacked overview is rejected before allocation if its combined pixel area would exceed the existing 12-megapixel decode budget.
+
+### Benchmark and evidence status
+
+| Input condition | Deterministic variant selector | Provider benchmark |
+|---|---|---|
+| Original only | Implemented | Not run |
+| Full page only | Implemented | Not run |
+| Full page + header | Implemented | Not run |
+| Full page + product table | Implemented | Not run |
+| Full page + footer/totals | Implemented | Not run |
+| Full page + all three regions | Implemented | Not run |
+
+The selectors make same-sample comparisons reproducible, but no live provider comparison has been executed in this change. The Phase 1 cohort still has zero independently verified labels, so no exact-match accuracy, row-completeness improvement or silent-error reduction can be claimed. No new paid provider calls were made. A controlled benchmark should be separately authorised and should report request size, derived bytes, preparation time, provider latency, token usage/cost and any field/row outcomes that can be adjudicated; keep unverified readings explicitly marked as such.
+
+### Changed files
+
+- `src/Rbos.Api/Application/SalesInvoiceImagePreparation.cs` — image decode, EXIF orientation, page/region derivatives, safety bounds, fallback and deterministic benchmark variant selection.
+- `src/Rbos.Api/Application/SalesInvoiceCaptureService.cs` — one-time preparation and shared prepared inputs to the existing providers; privacy-safe preparation telemetry.
+- `src/Rbos.Api/Application/AnthropicHaikuClient.cs` — accepts prepared image blocks for raster and rendered PDF pages; the original PDF remains only in tenant-scoped evidence storage when preparation succeeds.
+- `src/Rbos.Api/Application/GroqVisionClient.cs` — retains the existing three-image batching for other invoice callers; prepared sales-invoice requests explicitly opt into paired full-page/region-overview batches.
+- `src/Rbos.Api/Application/PdfPageReader.cs` — exposes page dimensions so the image-preparation stage can reject unsafe 200-DPI PDF renders before native rendering.
+- `src/Rbos.Api/Rbos.Api.csproj` — explicit SkiaSharp reference, reusing the existing PDFtoImage rendering stack for cross-platform image decode, orientation and lossless crop encoding.
+- `tests/Rbos.UnitTests/SalesInvoiceImagePreparationTests.cs` — region geometry, variants, fallback and cancellation tests.
+- `tests/Rbos.UnitTests/AnthropicHaikuClientTests.cs` — verifies full-page and supplemental crop blocks are sent without resending the raster original.
+- `tests/Rbos.UnitTests/GroqVisionClientTests.cs` — verifies paired batching is opt-in for prepared sales-invoice pages and the existing three-image default remains intact.
+
+### Validation status
+
+- Final code CI run [#46259263486](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46259263486), on commit `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f`, completed successfully across frontend, backend and PostgreSQL integration jobs.
+- Backend: Release solution build passed; **229 backend unit tests passed**; deployment-container build passed without pushing an image.
+- PostgreSQL: solution build and migrations passed; **191 integration tests passed**.
+- Frontend: TypeScript, tests, lint, production build and dependency audit all passed.
+- Dataset workflow [#46259263506](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46259263506) passed dataset-code tests. Its decrypt-and-verify job was skipped because this was a pull-request event; no claim of a fresh encrypted-image verification is made by this run.
+- The three deprecated `DrawBitmap` warnings in `SalesInvoiceImagePreparation` are resolved using explicit nearest-neighbour sampling. The remaining SkiaSharp deprecation warning is in the pre-existing `ItemTagCaptureService`; the build and tests have no failures.
+- No provider benchmark or paid model calls have been run. Independent label adjudication is still pending; no extraction-accuracy improvement is claimed.
+- Merge, deployment and production validation have not occurred.
+
+### Engineering closure checkpoint — 2026-11-29
+
+- The Phase 2 implementation scope is complete: full-page context plus overlapping header/table/footer derivatives, safe original-input fallback, bounded incremental PDF handling, provider-specific image assembly, deterministic input-variant selectors and focused unit/contract coverage.
+- A final code-review hardening pass adds an explicit pixel-area limit for the stacked Groq overview and replaces the new component's deprecated bitmap draw overloads with explicit nearest-neighbour sampling. A regression test covers the overview pixel-budget fallback.
+- **Evidence boundary:** the 203-entry draft label set still has zero independently verified entries. No provider benchmark or paid model call has been run. Therefore measured extraction-accuracy benefit, row-completeness benefit and non-regression in silent errors remain unknown.
+- **Closure decision:** Phase 2 engineering implementation is complete and its final code CI is green. The evidence-dependent accuracy validation is not complete: do not call the overall accuracy-improvement programme benchmark-validated or fully closed until independent source-label adjudication and controlled same-sample comparisons are completed. PR #133 remains draft pending that gate or an explicit owner decision to defer it. No merge, deployment or production validation is implied.
+
+### Phase 3 handover instructions
+
+1. Phase 2 CI is green. Before any provider benchmark, use the exact S01–S11 sample set and independently adjudicate ground truth; do not use the encrypted source archive or draft labels as if they were verified.
+2. Keep the exact S01–S11 sample set and the existing original-only baseline. Do not treat the draft label CSV as ground truth; obtain independent adjudication before calculating accuracy.
+3. Compare the six input conditions above on identical samples, one input variable at a time. Include the preprocessing-only comparison only where a safe, justified transform is implemented and its output can be inspected; do not add deskew or tonal transforms merely to fill a benchmark cell.
+4. Report field presence separately from exact-match correctness, physical row count/completeness, duplicate or omitted rows, silent value shifts, latency, request/derivative bytes, tokens and cost. Keep provider timeouts separate from extraction quality.
+5. Do not change prompt/schema, Haiku model/effort, validation, retry/provider order, UI, accounting or posting in Phase 3 until the specific optimisation is isolated and reviewed. No production configuration, merge or deployment is authorised by this handover.
+
 # Handwritten sales-invoice accuracy — execution handover
 
 **Programme:** [Handwritten sales-invoice accuracy improvement programme](./handwritten-sales-invoice-accuracy-programme.md)  
-**Status:** Phase 1 in progress — instrumentation merged and 11-image Haiku-only pilot executed; timeout diagnosis, independent gold-label review, secure replay controls and exit review remain open  
+**Status:** Phase 1 closed by owner acceptance; Phase 2 engineering implementation complete on PR #133, with controlled image-input benchmark pending independent label adjudication  
 **Last updated:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
-**Current `main`:** `4c5330fabd0db99c21ef16aaf7a6105fe909dc83` (PR #131 merged)  
-**Latest working branch:** `experiment/phase1-phase1-close-nonpaid-checks-20261129`  
-**Latest working branch head before this handover update:** `c88e1687d6248aa34f4998674ae7aba9d78fc98b`  
+**Current `main`:** `1dde72719ea82490ae3eb256490c48c80bb5a418` (PR #132 Phase 1 close-out merged)  
+**Latest working branch:** `feature/phase2-sales-invoice-image-preparation`  
+**Latest working branch head before this handover update:** `6d56b2982e40ef6188a0bd76e420d41d9c6e0c7f`  
 **Pilot runner source commit:** `eb30232e152d0b35efb56d66b52f1a6db7cfd0a7` (later commits add result documentation, register status and manual workflow gating)  
 **Pilot run:** [GitHub Actions #46231168653](https://github.com/Vaibhav1507/retail-business-erp/actions/runs/46231168653) — completed successfully
 
@@ -553,3 +633,83 @@ The 11 images are sufficient to start a **small preliminary development-batch re
 - The GitHub Actions secret is reported by the owner as configured; secret values cannot be read back. After PR #131 is merged to make the workflow available on the default branch, the owner must run “Handwritten sales-bill dataset integrity” manually with `verify_encrypted_dataset=true`. That verifies the actual repository ciphertext with the configured secret on an ephemeral runner.
 - This integrity workflow performs no model/API calls, uploads no artifacts and does not produce an accuracy baseline.
 - Phase 1 remains incomplete: the 11-image pilot labels are pending human adjudication; timeout root cause and full privacy/telemetry review remain open; secure raw-response replay remains disabled. A larger 50–100 corpus is aspirational for future statistical confidence, not a blocker to use the existing 11-image pilot. Phase 2 remains gated.
+
+
+---
+
+## Phase 2 production integration checkpoint — 2026-11-30
+
+**Status:** production request-flow integration and focused engineering safeguards are now implemented on the reconciled feature branch. This supersedes the earlier statement above that Phase 2 implementation was already complete before production wiring: the earlier component/benchmark work was present, but the production service did not consume it at that point.
+
+**Branch and reconciliation**
+- Branch: `feature/phase2-sales-invoice-image-preparation`
+- PR: #133 (kept open and draft; no merge or deployment)
+- Supplied current `main`: `e0764f3fcb7e43afc53453f53a84d5cd90fd7798`
+- Reconciliation merge commit: `83b8d75f7e29155849e3e1893359a7050844e376`, with the former feature head `2a61cee8a691f5315f419a4fde86789009c3a630` and current main as its two parents.
+- The three main-only commits contributed 11 files: UX/quality/agency decision documentation plus Generate Invoice UI, tests and visual e2e files. No paths overlapped the original 18-file Phase 2 PR diff. The branch was compared against the supplied main SHA and showed zero commits behind after reconciliation.
+
+### Production flow now consumes preparation
+
+`SalesInvoiceCaptureService.ExtractAsync` runs preparation after existing request validation and provider configuration/flag resolution, within the existing request cancellation/budget token. The original upload byte array is never edited or replaced; it remains the evidence source already persisted in the tenant-scoped evidence flow. Prepared derivatives exist only in memory.
+
+- **Anthropic/Haiku:** receives full-page plus header, product-table and footer/totals images. It does not receive the original raster/PDF again when preparation succeeds. A documented-limit rejection is detected before network dispatch and falls back to the same existing Haiku retry path with the untouched original input.
+- **Gemini:** the existing configured Gemini model/key/feature flag and same concurrent shadow attempt receive full-page plus the same three broad regions. Prepared payload boundary rejection falls back to the original input through the same provider attempt.
+- **Groq:** only when its existing shadow flag/key already enables it, receives paired full-page + region-overview inputs in the existing opt-in two-image batch contract (up to six source pages). If a page pair cannot be formed or a pre-dispatch request boundary is exceeded, the same Groq attempt uses the original input.
+- Haiku remains authoritative when usable, Gemini remains first backup, Groq remains second backup only when the existing selection rules say so. Provider calls were not made as part of this engineering work.
+
+The production integration test uses in-memory HTTP handlers only and asserts prepared image counts at all three provider boundaries, with the existing original-input test asserting one untouched source image reaches Gemini/Groq when preparation falls back. A separate assertion verifies the caller's source byte array is unchanged. Tenant boundaries, evidence retention, human review, posting, response schema and the existing provider flags/model pins/retry/timeouts remain unchanged.
+
+### PDF, raster and EXIF safeguards
+
+- New `PdfPageReader.Inspect` enumerates PDF page metadata/dimensions only. The preparation stage now checks page count and each physical page size against the 200-DPI render edge/pixel budgets before any `GetWords` extraction or PDF raster render.
+- The sales-invoice Groq byte-input path applies its six-page bound and the same page-dimension preflight before text extraction/rendering. Corrupt/encrypted/open failures safely return the existing original-input fallback; cancellation is propagated.
+- The PDF tests cover page metadata/dimensions, over-limit page count, a mixed-size PDF whose oversized page is rejected before rendering, corrupt input and cancellation. A constructed encrypted-PDF fixture is **not yet present**; encrypted PDFs are handled through the same safe metadata-open exception path, but that exact regression remains pending.
+- EXIF orientations 1–8 now use exact integer remapping, including mirrored/transposed orientations 5 and 7. Unknown/unsupported values return the explicit `unsupported_exif_orientation` fallback. Eight JPEG fixtures verify dimensions and marker locations, and source bytes remain unchanged.
+
+### Provider request boundaries
+
+Limits are checked after base64 encoding and again against the final serialized UTF-8 JSON body, before `SendAsync`.
+
+| Provider path | Official direct endpoint documentation | Enforced boundary |
+|---|---|---|
+| Anthropic Messages / Haiku | 10 MB base64 per image; 100 images for the 200K-context API tier; 32 MB standard request body | 10,000,000 encoded bytes/image; 100 image blocks/request; 32,000,000 final JSON bytes |
+| Groq Qwen 3.8 27B | Maximum 3 images/request; maximum 20 MB request containing image URLs | 3 image URLs/request; each encoded image URL and final JSON body <=20,000,000 bytes |
+| Gemini Developer API | 100 MB maximum inline-data request payload | Each inline image part and final serialized JSON request <=100,000,000 bytes; maximum 96 prepared images as an application bound (24 pages × four Haiku/Gemini views), not a provider-published image-count limit |
+
+For Gemini, the code calls the Developer API `generateContent` endpoint. The separate Gemini Enterprise Agent Platform Hydrogen documentation lists different limits (3,000 image/document inputs and 256 MB inline parts); those limits are not substituted for the Developer API request envelope. No distinct per-image or image-count maximum for the Developer API/Hydrogen combination was found in the official Developer API documentation; the 100 MB overall inline request ceiling is therefore enforced as the per-part upper bound too, while the 96-image application bound is derived from our own maximum preparation output.
+
+Official documentation checked 2026-11-30:
+- Anthropic Vision request limits: https://platform.claude.com/docs/en/build-with-claude/vision
+- Groq Qwen 3.8 vision request limits: https://console.groq.com/docs/vision
+- Gemini Developer API inline data limit: https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-new-file-limits/
+- Gemini 4 Hydrogen Agent Platform limits (different API surface): https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen
+
+### Privacy-safe instrumentation
+
+Preparation logs only outcome, fallback reason, source page count, duration, prepared image count/bytes and trace ID. The provider clients log image count and final serialized request size. No image bytes, OCR/extracted values, customer fields, credentials, authorization headers, prompts or provider response bodies were added to these logs.
+
+### Accuracy reviewer gate
+
+Accuracy-mode labels marked `verified` now require non-empty first and second reviewer identities that differ case-insensitively, a verified second-review status and an explicit UTC adjudication timestamp. Existing `pending`, `uncertain`, `unreadable`, and draft labels remain in their existing states. No AI-generated draft value was promoted or marked verified. The two-human adjudication record remains field-specific; no accuracy run was repeated.
+
+### S01–S11 redaction inspection
+
+The current private originals were inspected offline against the sample-specific masks. The prior S10/S11 top masks left a handwritten customer-name strip partly visible; redaction version 2 adds header strips for both samples. The S10 printed TOTAL (visually about ₹10,020), separate handwritten ₹10,000 annotation, and S11 printed ₹5,000 TOTAL remain outside the new masks. The corresponding financial regions were visually checked in the redacted previews. S10 signatory strokes overlap the retained ₹10,000 annotation; removing all strokes without hiding the annotation is not safely possible with the current rectangular mask. This is recorded as a residual privacy limitation, not as complete signature redaction. Source photos remain unchanged; no source or redacted photos are committed to Git.
+
+### Focused regression coverage added
+
+- Production service uses prepared Haiku/Gemini/Groq request inputs and preserves original-input fallback/source bytes.
+- PDF metadata preflight, oversized page count, mixed dimensions, corrupt input and cancellation.
+- All eight EXIF orientations.
+- Anthropic per-image, image-count and final JSON boundaries.
+- Groq individual-image, image-count and final JSON boundaries.
+- Redaction v2 preserves all source files and asserts the S10/S11 financial regions remain unmasked.
+- Existing prepared Anthropic block and Groq paired-input tests are retained and reused.
+
+### Validation and remaining closure gates
+
+- The local environment used for this handover has no .NET SDK and no checked-out repository worktree. Consequently **no .NET unit/integration test command is reported as executed**. The C# tests above are added but require the owner's local SDK/CI validation.
+- The branch was updated with a CI-skip commit so this work does not trigger the repository workflows. No manual workflow dispatch, benchmark run, paid provider request, merge or deployment occurred.
+- The performance-only pilot remains the already-completed 11-sample experiment (USD 1.58 reserved exposure); it was not repeated. Accuracy remains **not validated** because the independent two-human gold-label adjudication is still pending.
+- The owner must run the focused backend tests, inspect the resulting diffs and CI, add an encrypted-PDF regression fixture if one is available, and arrange an independent technical/privacy re-review before changing this PR out of draft.
+- Phase 2 is **not declared engineering-closed** until the owner has validated the local/CI test suite and reviewers accept the production wiring, provider limits, privacy caveat and remaining test gaps.

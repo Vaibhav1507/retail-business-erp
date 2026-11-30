@@ -24,3 +24,14 @@ S01-S09 are Monika Electronics; S10 is Anil Sports & Stationery bill 468; S11 is
 ## Temporary use and removal
 
 At Phase 5 closure, remove the ciphertext from active branches, delete the Actions secret and local key copies. Git history may retain ciphertext bytes; destroying the key is the cryptographic-erasure step.
+
+
+## Phase 2 image-input benchmark
+
+The old Haiku-vs-Gemini workflow has been replaced for this experiment by the Haiku-only six-variant benchmark. See [the Phase 2 protocol](../../docs/quality/handwritten-sales-bill-phase2-image-input-benchmark.md).
+
+- The manual workflow defaults paid-call authorization to **false** and only runs from `feature/phase2-sales-invoice-image-preparation`.
+- It decrypts the existing bundle in ephemeral storage, redacts customer identity/contact/tax fields and signatures, and sends only redacted PNGs to Haiku.
+- It compares OriginalOnly, FullPageOnly, FullPageAndHeader, FullPageAndProductTable, FullPageAndFooterTotals and FullPageAndAllRegions.
+- It requires two-reviewer verified labels for every sample before making the first provider request.
+- It writes metrics only. No source images, redacted images or raw extracted values are uploaded as artifacts.
