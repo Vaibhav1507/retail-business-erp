@@ -153,11 +153,23 @@ No product policy or roadmap decision is made by this review. The following shou
 3. Decide separately whether/when a real-shop pilot may use real data, with explicit consent, safeguards and current technical Go/No-Go evidence.
 4. Approve any roadmap reprioritisation only after the current pilot-readiness and implementation evidence is reconciled.
 
-## 8. Review limitations and follow-up
+## 8. Current implementation spot check
 
-- This review used repository documents and the upstream Product Manager and Business Strategist role definitions. It did not execute independent agents.
-- It did not perform new external market sizing, current competitor pricing research, customer interviews, usability testing or source-code validation.
+A limited read-only inspection of the current-main first-shop journey found that RBOS already has a concrete onboarding path:
+
+- `web/src/FirstShopOnboarding.tsx` presents five persisted milestones: business profile, catalogue, opening stock, first purchase and first sale. It derives progress from business-profile, products, stock, purchases and sales APIs; includes loading/error/retry states; and suppresses the panel in offline snapshot mode.
+- `web/src/FirstShopOnboarding.test.tsx` checks that progress comes from saved records rather than screen visits, that a posted purchase can represent initial stock, and that offline snapshot mode does not call the business APIs.
+- `web/e2e/first-shop-onboarding.spec.ts` exercises a synthetic first-time electronics retailer journey on mobile: sign-up, product creation, explicit opening-stock review/post, supplier creation, purchase review/post, first sale, and progress restoration after reload.
+
+This is meaningful implementation evidence: the first-shop journey is not merely an idea. However, the automated journey proves that one scripted synthetic path works under test—not that an unfamiliar shopkeeper understands it, completes it without coaching, trusts the resulting balances, or repeats it in a real shop. The reviewed E2E spec does not itself establish participant usability, setup-time targets, language comprehension, support burden, 30-day retention, willingness to pay or a complete independent financial reconciliation sign-off.
+
+**Refined next step:** do not redesign or rebuild the existing onboarding from this document review alone. First run a structured, synthetic-data usability walkthrough of the existing journey, observe where the participant needs help, and compare the observed experience against the existing automated path and the product strategy's proposed measures. Fix only evidenced friction. Keep the real-data pilot gate separate.
+
+## 9. Review limitations and follow-up
+
+- This review used repository documents, a limited spot check of the onboarding component/unit test/Playwright spec, and the upstream Product Manager and Business Strategist role definitions. It did not execute independent agents.
+- It did not perform new external market sizing, current competitor pricing research, customer interviews or actual usability testing.
 - The market strategy is dated 2026-11-17. The pilot-readiness plan is dated 2026-11-18. The current implementation status index is dated 2026-11-22. Refresh these against current main before making release or pilot claims.
 - Product-owner decisions remain authoritative. A role definition cannot approve a feature, alter a business rule, authorise real-data use, or override a security/finance decision.
 
-**Outcome:** the product thesis is coherent enough to test, but the next best move is evidence-led validation of the first-shop journey—not another feature expansion.
+**Outcome:** the product thesis is coherent enough to test, and a synthetic first-shop journey already exists in code and Playwright. The next best move is observed usability validation of that existing journey—not another feature expansion.
