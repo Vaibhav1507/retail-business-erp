@@ -1,48 +1,83 @@
+using System.Text;
+using Rbos.Api.Application;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
+
 namespace Rbos.UnitTests;
 
-public class PdfPageReaderTests
+public sealed class PdfPageReaderTests
 {
     [Fact]
-    public void DetectsManufacturerPdfPagesWithCorruptedEmbeddedFontMaps()
+    public void Inspect_ReturnsPageCountAndDimensionsWithoutReadingPageWords()
     {
-        const string garbled = """
-            'LVSOD\ 1DQR&RORU.
-            3URFHVVRU DOSKD  $, 3URFHVVRU . *HQ 
-            3LFWXUH $, 6XSHU 8SVFDOLQJ 'DQDPLF 7RQH 0DSSLQJ
-            6RXQG $, 6RXQG 3UR 9LUWXDO ..FK
-            6SHDNHU .FK / :
-            0RYLH 'ROE$WPRV
-            &RQQHFWLYLW +'0, . :L)L %OXHWRRWK
-            $, 0DJLF 5HPRWH $, &RQFLHUJH
-            ZHE26 
-            """;
+        var pdf = BuildPdf((595, 842), (612, 792));
 
-        Assert.True(Rbos.Api.Application.PdfPageReader.IsUnreliableText(garbled + " " + garbled));
+        var pages = PdfPageReader.Inspect(pdf);
+
+        Assert.NotNull(pages);
+        Assert.Equal(2, pages.Count);
+        Assert.Equal((1, 595d, 842d), (pages[0].Page, pages[0].Width, pages[0].Height));
+        Assert.Equal((2, 612d, 792d), (pages[1].Page, pages[1].Width, pages[1].Height));
     }
 
     [Fact]
-    public void KeepsNormallyExtractedManufacturerSpecificationPages()
+    public void Prepare_RejectsTooManyPdfPagesBeforeRenderingAnyPage()
     {
-        const string readable = """
-            Display Nano Color 4K
-            Processor alpha 7 AI Processor 4K Gen9
-            Picture AI Super Upscaling, Dynamic Tone Mapping, AI HDR Remastering
-            Sound AI Sound Pro, Virtual 9.1.2 channel
-            Speaker 2.0 channel, 20W
-            Movie Dolby Atmos, FILMMAKER MODE, HDR10 Pro
-            Game Game Dashboard, HGiG, ALLM, eARC
-            Connectivity HDMI 2.0, Wi-Fi, Bluetooth
-            Operating System webOS 26
-            Remote AI Magic Remote
-            """;
+        var dimensions = Enumerable.Repeat((595d, 842d), SalesInvoiceImagePreparation.MaxPreparedPages + 1).ToArray();
+        var pdf = BuildPdf(dimensions);
 
-        Assert.False(Rbos.Api.Application.PdfPageReader.IsUnreliableText(readable));
+        var result = SalesInvoiceImagePreparation.Prepare("application/pdf", pdf, includeGroqOverview: false);
+
+        Assert.True(result.UsedFallback);
+        Assert.Equal("pdf_page_count_exceeds_preparation_limit", result.Outcome);
+        Assert.Equal(SalesInvoiceImagePreparation.MaxPreparedPages + 1, result.SourcePageCount);
+        Assert.Empty(result.Images);
     }
 
     [Fact]
-    public void TreatsPagesWithoutAnExtractableTextLayerAsNeedingOcr()
+    public void Prepare_RejectsOversizedPageInMixedSizePdfBeforeRendering()
     {
-        Assert.True(Rbos.Api.Application.PdfPageReader.IsUnreliableText(""));
-        Assert.True(Rbos.Api.Application.PdfPageReader.IsUnreliableText("Only a few words"));
+        var pdf = BuildPdf((595, 842), (3000, 842));
+
+        var result = SalesInvoiceImagePreparation.Prepare("application/pdf", pdf, includeGroqOverview: false);
+
+        Assert.True(result.UsedFallback);
+        Assert.Equal("pdf_page_dimensions_out_of_bounds", result.Outcome);
+        Assert.Equal(2, result.SourcePageCount);
+        Assert.Empty(result.Images);
+    }
+
+    [Fact]
+    public void Inspect_CorruptPdfUsesSafeMetadataFallback()
+    {
+        var corrupt = Encoding.ASCII.GetBytes("%PDF-1.7\\nnot a valid document");
+
+        Assert.Null(PdfPageReader.Inspect(corrupt));
+        var result = SalesInvoiceImagePreparation.Prepare("application/pdf", corrupt, includeGroqOverview: false);
+        Assert.True(result.UsedFallback);
+        Assert.Equal("pdf_metadata_inspection_failed", result.Outcome);
+    }
+
+    [Fact]
+    public void Inspect_HonoursCancellationBeforeOpeningDocument()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            PdfPageReader.Inspect(Encoding.ASCII.GetBytes("%PDF-1.7"), cancellation.Token));
+    }
+
+    static byte[] BuildPdf(params (double Width, double Height)[] dimensions)
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        foreach (var (width, height) in dimensions)
+        {
+            var page = builder.AddPage(width, height);
+            page.AddText("Invoice test row 12345 total 1000", 10, new PdfPoint(40, height - 40), font);
+        }
+        return builder.Build();
     }
 }
