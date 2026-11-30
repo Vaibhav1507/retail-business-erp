@@ -1,6 +1,6 @@
 # Handwritten sales-invoice accuracy improvement programme
 
-**Status:** User-approved, locked five-phase follow-on programme; Phase 1 in progress  
+**Status:** User-approved, locked five-phase programme; Phase 1 closed by owner acceptance; Phase 2 engineering implementation complete with evidence validation pending; Phases 3–5 not started and gated  
 **Approved:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice (`#/sell/bill`)  
