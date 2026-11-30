@@ -46,7 +46,7 @@ const msg = (e: unknown) => (e instanceof ApiError && e.status >= 500 ? 'Server 
 
 function AutoGrowTextarea({
   id, value, onChange, className, ariaLabel, placeholder, minHeight = 52, rows = 1,
-  required = false, ariaInvalid, onFocus, onBlur, autoComplete = 'off'
+  required = false, ariaInvalid, ariaDescribedBy, onFocus, onBlur, autoComplete = 'off'
 }: {
   id?: string
   value: string
@@ -58,6 +58,7 @@ function AutoGrowTextarea({
   rows?: number
   required?: boolean
   ariaInvalid?: boolean
+  ariaDescribedBy?: string
   onFocus?: () => void
   onBlur?: () => void
   autoComplete?: string
@@ -70,7 +71,7 @@ function AutoGrowTextarea({
     element.style.height = `${Math.max(minHeight, element.scrollHeight)}px`
   }, [value, minHeight])
   return <textarea id={id} ref={ref} rows={rows} className={className} aria-label={ariaLabel}
-    required={required} aria-invalid={ariaInvalid || undefined}
+    required={required} aria-invalid={ariaInvalid || undefined} aria-describedby={ariaDescribedBy}
     autoComplete={autoComplete} placeholder={placeholder} value={value}
     onChange={event => onChange(event.target.value)} onFocus={onFocus} onBlur={onBlur}
     style={{ minHeight, resize: 'none', overflowY: 'hidden' }} />
@@ -287,6 +288,10 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
       .filter(issue => issue.field === field && issue.lineIndex === lineIndex)
       .map(issue => issue.message)
       .join(' ')
+  }
+
+  function salesInvoiceFieldIssueId(field: string, lineIndex: number | null = null) {
+    return 'invoice-extraction-' + field + (lineIndex === null ? '' : '-' + (lineIndex + 1)) + '-warning'
   }
 
   function updateCapturedLine(index: number, field: 'description' | 'brand' | 'model' | 'serialNumbers' | 'hsn' | 'quantity' | 'unitPrice' | 'sellingPrice' | 'discount', value: string) {
@@ -664,10 +669,10 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
         <div className="invoice-customer-fields">
           <div className="billing-field billing-rel">
             <label htmlFor="billing-phone">Mobile number *</label>
-            <input id="billing-phone" inputMode="tel" autoComplete="off" required aria-invalid={Boolean(fieldErrors.customerPhone)} aria-describedby={fieldErrors.customerPhone ? "billing-phone-error" : undefined} className={fieldErrors.customerPhone ? 'field-invalid' : ''} placeholder="Enter 10-digit mobile number" value={phone}
+            <input id="billing-phone" inputMode="tel" autoComplete="off" required aria-invalid={Boolean(fieldErrors.customerPhone || salesInvoiceFieldIssue('customerPhone'))} aria-describedby={[fieldErrors.customerPhone ? "billing-phone-error" : null, salesInvoiceFieldIssue('customerPhone') ? salesInvoiceFieldIssueId('customerPhone') : null].filter(Boolean).join(' ') || undefined} className={fieldErrors.customerPhone ? 'field-invalid' : ''} placeholder="Enter 10-digit mobile number" value={phone}
               onChange={e => { const next = e.target.value.replace(/[^\d+ ]/g, ''); setPhone(next); setCustomerId(''); setFieldErrors(current => ({ ...current, customerPhone: '' })); setSalesInvoiceDraft(current => current ? { ...current, fieldStates: { ...(current.fieldStates ?? {}), customerPhone: current.customerPhone ? 'user_corrected' : 'user_entered' } } : current); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'customerPhone')) }}
               onFocus={() => setShowFound(found.length > 0)} onBlur={() => setTimeout(() => setShowFound(false), 150)} />
-            {salesInvoiceFieldIssue('customerPhone') && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('customerPhone')}</small>}
+            {salesInvoiceFieldIssue('customerPhone') && <small id={salesInvoiceFieldIssueId('customerPhone')} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('customerPhone')}</small>}
             {fieldErrors.customerPhone && <small id="billing-phone-error" className="field-error">{fieldErrors.customerPhone}</small>}
             {showFound && found.length > 0 && <ul className="billing-menu" role="listbox" aria-label="Matching customers">
               {found.slice(0, 6).map(c => <li key={c.id} role="option" aria-selected={false} onMouseDown={e => { e.preventDefault(); pick(c) }}><strong>{c.name}</strong><span>{c.phone}</span></li>)}
@@ -675,9 +680,9 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
           </div>
           <div className="billing-field">
             <label htmlFor="billing-name">Customer name *</label>
-            <input id="billing-name" required aria-invalid={Boolean(fieldErrors.customerName)} aria-describedby={fieldErrors.customerName ? "billing-name-error" : undefined} className={fieldErrors.customerName ? 'field-invalid' : ''} placeholder="Name on the bill" value={name} onChange={e => { setName(e.target.value); setFieldErrors(current => ({ ...current, customerName: '' })); setSalesInvoiceDraft(current => current ? { ...current, fieldStates: { ...(current.fieldStates ?? {}), customerName: current.customerName ? 'user_corrected' : 'user_entered' } } : current); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'customerName')) }} />
+            <input id="billing-name" required aria-invalid={Boolean(fieldErrors.customerName || salesInvoiceFieldIssue('customerName'))} aria-describedby={[fieldErrors.customerName ? "billing-name-error" : null, salesInvoiceFieldIssue('customerName') ? salesInvoiceFieldIssueId('customerName') : null].filter(Boolean).join(' ') || undefined} className={fieldErrors.customerName ? 'field-invalid' : ''} placeholder="Name on the bill" value={name} onChange={e => { setName(e.target.value); setFieldErrors(current => ({ ...current, customerName: '' })); setSalesInvoiceDraft(current => current ? { ...current, fieldStates: { ...(current.fieldStates ?? {}), customerName: current.customerName ? 'user_corrected' : 'user_entered' } } : current); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'customerName')) }} />
             {fieldErrors.customerName && <small id="billing-name-error" className="field-error">{fieldErrors.customerName}</small>}
-            {salesInvoiceFieldIssue('customerName') && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('customerName')}</small>}
+            {salesInvoiceFieldIssue('customerName') && <small id={salesInvoiceFieldIssueId('customerName')} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('customerName')}</small>}
           </div>
           <div className="billing-field">
             <label htmlFor="billing-address">Address (optional)</label>
@@ -765,8 +770,8 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
             <span className="invoice-extraction-count">{salesInvoiceDraft.lines.length} {salesInvoiceDraft.lines.length === 1 ? 'item' : 'items'}</span>
           </header>
           <div className="invoice-extraction-header-fields">
-            <label>Source bill number<input aria-label="Source bill number" value={sourceInvoiceRef} onChange={e => { setSourceInvoiceRef(e.target.value); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'invoiceNumber')) }} />{salesInvoiceFieldIssue('invoiceNumber') && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('invoiceNumber')}</small>}</label>
-            <label>Bill date<input aria-label="Source bill date" type="date" value={sourceInvoiceDate} onChange={e => { setSourceInvoiceDate(e.target.value); setDate(e.target.value); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'date')) }} />{salesInvoiceFieldIssue('date') && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('date')}</small>}</label>
+            <label>Source bill number<input aria-label="Source bill number" aria-invalid={Boolean(salesInvoiceFieldIssue('invoiceNumber'))} aria-describedby={salesInvoiceFieldIssue('invoiceNumber') ? salesInvoiceFieldIssueId('invoiceNumber') : undefined} value={sourceInvoiceRef} onChange={e => { setSourceInvoiceRef(e.target.value); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'invoiceNumber')) }} />{salesInvoiceFieldIssue('invoiceNumber') && <small id={salesInvoiceFieldIssueId('invoiceNumber')} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('invoiceNumber')}</small>}</label>
+            <label>Bill date<input aria-label="Source bill date" type="date" aria-invalid={Boolean(salesInvoiceFieldIssue('date'))} aria-describedby={salesInvoiceFieldIssue('date') ? salesInvoiceFieldIssueId('date') : undefined} value={sourceInvoiceDate} onChange={e => { setSourceInvoiceDate(e.target.value); setDate(e.target.value); setSalesInvoiceReviewIssues(current => current.filter(issue => issue.field !== 'date')) }} />{salesInvoiceFieldIssue('date') && <small id={salesInvoiceFieldIssueId('date')} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('date')}</small>}</label>
           </div>
           <p className="invoice-extraction-total">Handwritten total <strong>{salesInvoiceDraft.total != null ? `₹${money(salesInvoiceDraft.total)}` : 'Not read'}</strong><small>Compare this with the extracted line values before continuing.</small>{salesInvoiceFieldIssue('total') && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('total')}</small>}</p>
           {salesInvoiceWarnings.length > 0 && <ul className="invoice-extraction-warnings">{salesInvoiceWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
@@ -776,19 +781,19 @@ export function GenerateInvoice({ products, locations, reload, offlineMode = fal
           {salesInvoiceDraft.lines.length > 0 && <div className="invoice-extraction-lines">
             {salesInvoiceDraft.lines.map((line, index) => <article className="invoice-extracted-line" key={index}>
               <div className="invoice-extracted-line-heading"><strong>Item {index + 1}</strong>{salesInvoiceReviewIssues.some(issue => issue.lineIndex === index) && <span>Check highlighted fields</span>}</div>
-              <label>Product description (as written)<AutoGrowTextarea ariaLabel={'Extracted line ' + (index + 1) + ' description'} className="invoice-extracted-description" value={line.description ?? ''} minHeight={48} onChange={value => updateCapturedLine(index, 'description', value)} />{salesInvoiceFieldIssue('description', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('description', index)}</small>}</label>
-              <label>Serial number(s) (optional)<AutoGrowTextarea ariaLabel={'Extracted line ' + (index + 1) + ' serial numbers'} className="invoice-extracted-serials" value={(line.serialNumbers ?? []).join('\n')} minHeight={44} placeholder="One serial number per line" onChange={value => updateCapturedLine(index, 'serialNumbers', value)} />{salesInvoiceFieldIssue('serialNumbers', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('serialNumbers', index)}</small>}</label>
+              <label>Product description (as written)<AutoGrowTextarea ariaLabel={'Extracted line ' + (index + 1) + ' description'} className="invoice-extracted-description" value={line.description ?? ''} minHeight={48} ariaInvalid={Boolean(salesInvoiceFieldIssue('description', index))} ariaDescribedBy={salesInvoiceFieldIssue('description', index) ? salesInvoiceFieldIssueId('description', index) : undefined} onChange={value => updateCapturedLine(index, 'description', value)} />{salesInvoiceFieldIssue('description', index) && <small id={salesInvoiceFieldIssueId('description', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('description', index)}</small>}</label>
+              <label>Serial number(s) (optional)<AutoGrowTextarea ariaLabel={'Extracted line ' + (index + 1) + ' serial numbers'} className="invoice-extracted-serials" value={(line.serialNumbers ?? []).join('\n')} minHeight={44} placeholder="One serial number per line" ariaInvalid={Boolean(salesInvoiceFieldIssue('serialNumbers', index))} ariaDescribedBy={salesInvoiceFieldIssue('serialNumbers', index) ? salesInvoiceFieldIssueId('serialNumbers', index) : undefined} onChange={value => updateCapturedLine(index, 'serialNumbers', value)} />{salesInvoiceFieldIssue('serialNumbers', index) && <small id={salesInvoiceFieldIssueId('serialNumbers', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('serialNumbers', index)}</small>}</label>
               <div className="invoice-extracted-line-values">
-                <label>Qty<input aria-label={'Extracted line ' + (index + 1) + ' quantity'} inputMode="decimal" value={line.quantity ?? ''} onChange={e => updateCapturedLine(index, 'quantity', e.target.value)} />{salesInvoiceFieldIssue('quantity', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('quantity', index)}</small>}</label>
-                <label>Unit price (₹)<input aria-label={'Extracted line ' + (index + 1) + ' unit price'} inputMode="decimal" value={line.sellingPrice ?? (line.fieldStates?.unitPrice === 'not_present' ? '' : line.unitPrice ?? '')} onChange={e => updateCapturedLine(index, 'sellingPrice', e.target.value)} />{salesInvoiceFieldIssue('unitPrice', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('unitPrice', index)}</small>}</label>
+                <label>Qty<input aria-label={'Extracted line ' + (index + 1) + ' quantity'} aria-invalid={Boolean(salesInvoiceFieldIssue('quantity', index))} aria-describedby={salesInvoiceFieldIssue('quantity', index) ? salesInvoiceFieldIssueId('quantity', index) : undefined} inputMode="decimal" value={line.quantity ?? ''} onChange={e => updateCapturedLine(index, 'quantity', e.target.value)} />{salesInvoiceFieldIssue('quantity', index) && <small id={salesInvoiceFieldIssueId('quantity', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('quantity', index)}</small>}</label>
+                <label>Unit price (₹)<input aria-label={'Extracted line ' + (index + 1) + ' unit price'} aria-invalid={Boolean(salesInvoiceFieldIssue('unitPrice', index))} aria-describedby={salesInvoiceFieldIssue('unitPrice', index) ? salesInvoiceFieldIssueId('unitPrice', index) : undefined} inputMode="decimal" value={line.sellingPrice ?? (line.fieldStates?.unitPrice === 'not_present' ? '' : line.unitPrice ?? '')} onChange={e => updateCapturedLine(index, 'sellingPrice', e.target.value)} />{salesInvoiceFieldIssue('unitPrice', index) && <small id={salesInvoiceFieldIssueId('unitPrice', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('unitPrice', index)}</small>}</label>
               </div>
               <details className="invoice-extracted-line-details">
                 <summary>Brand, model, HSN and discount {salesInvoiceReviewIssues.some(issue => issue.lineIndex === index && ['brand', 'model', 'hsn', 'discount'].includes(issue.field)) && ' · Check details'}</summary>
                 <div className="invoice-extracted-line-extra">
-                  <label>Brand<input aria-label={'Extracted line ' + (index + 1) + ' brand'} value={line.brand ?? ''} onChange={e => updateCapturedLine(index, 'brand', e.target.value)} />{salesInvoiceFieldIssue('brand', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('brand', index)}</small>}</label>
-                  <label>Model<input aria-label={'Extracted line ' + (index + 1) + ' model'} value={line.model ?? ''} onChange={e => updateCapturedLine(index, 'model', e.target.value)} />{salesInvoiceFieldIssue('model', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('model', index)}</small>}</label>
-                  <label>HSN<input aria-label={'Extracted line ' + (index + 1) + ' HSN'} value={line.hsn ?? ''} onChange={e => updateCapturedLine(index, 'hsn', e.target.value)} />{salesInvoiceFieldIssue('hsn', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('hsn', index)}</small>}</label>
-                  <label>Discount (₹)<input aria-label={'Extracted line ' + (index + 1) + ' discount'} inputMode="decimal" value={line.discount ?? ''} onChange={e => updateCapturedLine(index, 'discount', e.target.value)} />{salesInvoiceFieldIssue('discount', index) && <small className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('discount', index)}</small>}</label>
+                  <label>Brand<input aria-label={'Extracted line ' + (index + 1) + ' brand'} aria-invalid={Boolean(salesInvoiceFieldIssue('brand', index))} aria-describedby={salesInvoiceFieldIssue('brand', index) ? salesInvoiceFieldIssueId('brand', index) : undefined} value={line.brand ?? ''} onChange={e => updateCapturedLine(index, 'brand', e.target.value)} />{salesInvoiceFieldIssue('brand', index) && <small id={salesInvoiceFieldIssueId('brand', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('brand', index)}</small>}</label>
+                  <label>Model<input aria-label={'Extracted line ' + (index + 1) + ' model'} aria-invalid={Boolean(salesInvoiceFieldIssue('model', index))} aria-describedby={salesInvoiceFieldIssue('model', index) ? salesInvoiceFieldIssueId('model', index) : undefined} value={line.model ?? ''} onChange={e => updateCapturedLine(index, 'model', e.target.value)} />{salesInvoiceFieldIssue('model', index) && <small id={salesInvoiceFieldIssueId('model', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('model', index)}</small>}</label>
+                  <label>HSN<input aria-label={'Extracted line ' + (index + 1) + ' HSN'} aria-invalid={Boolean(salesInvoiceFieldIssue('hsn', index))} aria-describedby={salesInvoiceFieldIssue('hsn', index) ? salesInvoiceFieldIssueId('hsn', index) : undefined} value={line.hsn ?? ''} onChange={e => updateCapturedLine(index, 'hsn', e.target.value)} />{salesInvoiceFieldIssue('hsn', index) && <small id={salesInvoiceFieldIssueId('hsn', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('hsn', index)}</small>}</label>
+                  <label>Discount (₹)<input aria-label={'Extracted line ' + (index + 1) + ' discount'} aria-invalid={Boolean(salesInvoiceFieldIssue('discount', index))} aria-describedby={salesInvoiceFieldIssue('discount', index) ? salesInvoiceFieldIssueId('discount', index) : undefined} inputMode="decimal" value={line.discount ?? ''} onChange={e => updateCapturedLine(index, 'discount', e.target.value)} />{salesInvoiceFieldIssue('discount', index) && <small id={salesInvoiceFieldIssueId('discount', index)} className="invoice-extraction-field-warning">{salesInvoiceFieldIssue('discount', index)}</small>}</label>
                 </div>
               </details>
               {(line.gstRate != null || line.gstAmount != null || line.amount != null) && <p className="invoice-extracted-line-meta">

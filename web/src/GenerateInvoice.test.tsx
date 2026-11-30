@@ -56,6 +56,10 @@ describe('GenerateInvoice WhatsApp independence', () => {
     expect(productInput.tagName).toBe('TEXTAREA')
     expect(productInput).toHaveClass('invoice-product-description')
     expect(productInput).toHaveStyle({ minHeight: '76px', resize: 'none', overflowY: 'hidden' })
+    Object.defineProperty(productInput, 'scrollHeight', { configurable: true, value: 156 })
+    fireEvent.change(productInput, { target: { value: 'A long handwritten product description that wraps across several lines and must remain fully visible without an inner scrollbar.' } })
+    await waitFor(() => expect(productInput.style.height).toBe('156px'))
+    expect(productInput.style.maxHeight).toBe('')
     expect(container.querySelector('.invoice-import-prompt')).toHaveTextContent('Have a handwritten bill?')
     expect(screen.getByRole('button', { name: 'Scan tag' })).toHaveTextContent('📷')
     expect(container.querySelector('.invoice-product-entry > .item-tag-uploader')).toHaveClass('invoice-feedback-flow')
@@ -85,7 +89,10 @@ describe('GenerateInvoice WhatsApp independence', () => {
           invoiceNumber: '468', date: '2026-11-20', customerName: 'Test Customer', customerPhone: '9876543210',
           subtotal: 10000, taxAmount: 0, total: 10000,
           lines: [{ description: 'Samsung LED Television\nModel UA43\nS/N SN12345678', brand: 'Samsung', model: 'UA43', serialNumbers: [], identifierCandidates: [{ value: 'SN12345678', classification: 'unknown', confirmed: false }], hsn: '8528', quantity: 1, unitPrice: null, fieldStates: { unitPrice: 'not_present' }, sellingPrice: null, sellingPriceProvenance: 'not_present', discount: 0, amount: 10000, gstRate: 0, gstAmount: 0, confidence: 0.9 }]
-        }, warnings: [], reviewIssues: [{ field: 'unitPrice', lineIndex: 0, severity: 'warning', message: 'Check the unit price against the original bill.' }]
+        }, warnings: [], reviewIssues: [
+            { field: 'description', lineIndex: 0, severity: 'warning', message: 'Check the product description against the original bill.' },
+            { field: 'unitPrice', lineIndex: 0, severity: 'warning', message: 'Check the unit price against the original bill.' }
+          ]
       }), { status: 200 })
       if (url === '/api/sales/invoice-image-extract/00000000-0000-0000-0000-000000000001/discard' && method === 'POST') return new Response(JSON.stringify({ documentId: '00000000-0000-0000-0000-000000000001', status: 'Cancelled' }), { status: 200 })
       return new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
@@ -107,6 +114,9 @@ describe('GenerateInvoice WhatsApp independence', () => {
     const extractedDescription = screen.getByLabelText('Extracted line 1 description') as HTMLTextAreaElement
     expect(extractedDescription.tagName).toBe('TEXTAREA')
     expect(extractedDescription).toHaveValue('Samsung LED Television\nModel UA43\nS/N SN12345678')
+    expect(extractedDescription).toHaveAttribute('aria-invalid', 'true')
+    expect(extractedDescription).toHaveAttribute('aria-describedby', 'invoice-extraction-description-1-warning')
+    expect(screen.getByText('Check the product description against the original bill.')).toHaveAttribute('id', 'invoice-extraction-description-1-warning')
     expect(extractedDescription).toHaveStyle({ resize: 'none', overflowY: 'hidden' })
     expect(screen.getByLabelText('Extracted line 1 serial numbers')).toHaveValue('')
     expect(screen.queryByLabelText(/identifier candidate/)).not.toBeInTheDocument()
@@ -117,6 +127,9 @@ describe('GenerateInvoice WhatsApp independence', () => {
     expect(screen.getByLabelText('Extracted line 1 quantity')).toHaveValue('1')
     expect(screen.getByLabelText('Extracted line 1 unit price')).toHaveValue('')
     const unitPriceInput = screen.getByLabelText('Extracted line 1 unit price')
+    expect(unitPriceInput).toHaveAttribute('aria-invalid', 'true')
+    expect(unitPriceInput).toHaveAttribute('aria-describedby', 'invoice-extraction-unitPrice-1-warning')
+    expect(screen.getByText('Check the unit price against the original bill.')).toHaveAttribute('id', 'invoice-extraction-unitPrice-1-warning')
     await userEvent.type(unitPriceInput, '10000')
     await waitFor(() => expect(screen.queryByText('Check the unit price against the original bill.')).not.toBeInTheDocument())
     expect(unitPriceInput).toHaveValue('10000')

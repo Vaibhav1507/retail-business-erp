@@ -481,3 +481,31 @@ A focused visual-only correction is being prepared on `ux/generate-invoice-app-s
 - Preserve the synchronous `#/sell/bill` workflow and all customer, import/review, Chat, GST, stock, payment, offline and posting behaviour.
 
 The authoritative scope and acceptance criteria are in [Generate Invoice shared header and density alignment](./generate-invoice-header-density-alignment.md). This is a CSS-only change; no backend, API, extraction or accounting rules are in scope. Playwright responsive screenshots and Axe review are pending. Do not claim visual acceptance, merge or deployment until separately verified/authorised.
+
+
+## 2026-11-29 — compact handwritten review correction and accessibility
+
+The compact pre-V2 shopkeeper review restored by PR #124 remains the authoritative interaction. The earlier review requirements in [invoice-handwritten-import-ux-refinement.md](./invoice-handwritten-import-ux-refinement.md) and the original preview/region/candidate states in Section 8 of [handwritten-sales-invoice-extraction-v2-design.md](./handwritten-sales-invoice-extraction-v2-design.md) are historical and must not be reintroduced. The compact contract is documented in [handwritten-sales-invoice-review-simplification.md](./handwritten-sales-invoice-review-simplification.md).
+
+A focused correction is being implemented:
+- Remove the fixed 76px maximum from the normal manual product-description textarea so its existing AutoGrowTextarea behaviour works for long wrapped text.
+- Associate each field-level extraction warning with the corresponding editable input using a stable warning ID, `aria-describedby` and `aria-invalid`; keep the existing visual layout.
+- Reconcile the older UX notes with the compact review contract.
+
+No extraction/provider, source-evidence, API, accounting, GST, stock/WAC, tenant or posting behaviour changes are in scope. Full invoice-import Playwright/Axe screenshots and review are required before merge. Native Android camera/gallery, keyboard and TalkBack remain real-device acceptance checks. Merge is separate from production deployment.
+
+
+## 2026-11-30 — Generate Invoice shared header/density status reconciliation
+
+The implementation described in the 2026-11-29 note is already present on current `main`; it must not be reimplemented from the stale `ux/generate-invoice-app-shell-density` branch.
+
+Verified current-main CSS:
+- `.invoice-focus .topbar { display: flex; }` restores the existing authenticated app header on the focused Generate Invoice route.
+- The final scoped density override uses a 20px New Sale heading, 14px labels, 52px field minimum height, 16px cards and compact page/footer spacing.
+- The earlier branch is 11 commits behind and diverged from main. Its only remaining CSS line not present on main is the fixed 76px textarea height/max-height rule; PR #134 superseded that rule with the auto-growth correction. Do not merge the stale branch.
+
+The required remaining work is validation, not another CSS redesign. The existing `web/e2e/invoice-import-visual.spec.ts` was stale: it expected the removed V2 source-image preview, OCR-region inspection, candidate classification and confirmation checkboxes, and used the old review region name. A focused follow-up branch `test/invoice-import-compact-review-visual-audit` now updates those assertions to the compact review contract and adds explicit checks that the shared app header and compact New Sale header are visible. It also enters serial numbers through the normal optional serial field rather than relying on hidden identifier-candidate UI.
+
+- Current follow-up branch head after E2E alignment: see PR opened from this branch.
+- Required gate: exact-head RBOS Visual Audit workflow (invoice-import), full Playwright state/viewport captures and Axe WCAG 2 A/AA; inspect actual screenshot/contact-sheet artifacts and report console/network/overflow/touch-target results.
+- Native Android camera/gallery, keyboard and TalkBack remain real-device checks; no production deployment is implied.

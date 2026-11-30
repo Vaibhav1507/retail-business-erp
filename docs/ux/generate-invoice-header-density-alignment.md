@@ -1,6 +1,6 @@
 # Generate Invoice — shared header and density alignment
 
-**Status:** Implementation in progress  
+**Status:** CSS implementation present on `main`; full visual acceptance pending  
 **Route:** `#/sell/bill`  
 **Scope:** Visual consistency only for the existing New Sale / Generate Invoice screen.
 
@@ -35,7 +35,8 @@ No API, provider, extraction prompt/schema, database, accounting, inventory, GST
 ## Implementation record
 
 - Branch: `ux/generate-invoice-app-shell-density`
-- Implementation: scoped CSS overrides only; no component or business-logic changes.
-- Prototype: not required for this small, evidence-led consistency correction; the repository specification is authoritative.
-- Automated/visual validation: pending.
-- Merge/deployment: not authorised.
+- Implementation: the scoped CSS correction is already present on `main`; no component or business-logic changes were needed. The authenticated topbar is explicitly restored by the final `.invoice-focus .topbar { display: flex; }` rule, and the final density overrides set 52px fields, 14px labels, 20px page heading, 16px cards and a compact sticky footer.
+- The earlier `ux/generate-invoice-app-shell-density` branch is stale/diverged from current `main` (11 commits behind). Its remaining CSS delta is the fixed 76px manual-description rule, now superseded by PR #134; do not revive or merge that branch.
+- Prototype: not required for this evidence-led consistency correction; the repository specification is authoritative.
+- Automated/visual validation: a dedicated Playwright/Axe audit is being unblocked by aligning the stale invoice-import E2E spec with the compact pre-V2 review contract. The audit must still run on the exact current head and screenshots/Axe results must be inspected.
+- Merge/deployment: no new production deployment is authorised.
