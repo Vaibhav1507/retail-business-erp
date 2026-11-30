@@ -1,6 +1,6 @@
 # Handwritten sales-invoice accuracy improvement programme
 
-**Status:** User-approved, locked five-phase programme; Phase 1 closed by owner acceptance; Phase 2 engineering implementation complete with evidence validation pending; Phases 3–5 not started and gated  
+**Status:** User-approved, locked five-phase programme; Phase 1 closed by owner acceptance; Phase 2 in progress with production integration and safety blockers; performance-only pilot executed but accuracy validation not established; Phases 3–5 not started and gated  
 **Approved:** 2026-11-29  
 **Repository:** `Vaibhav1507/retail-business-erp`  
 **Scope:** Existing synchronous handwritten customer sales-bill import in Generate Invoice (`#/sell/bill`)  
@@ -8,6 +8,15 @@
 **Execution model:** One phase per separate ChatGPT conversation, using the self-contained kickoff prompt in this document.
 
 > This is a follow-on accuracy programme, not a rewrite of the current V2 release. The current provider, privacy, review/posting and UX contracts remain in force unless a phase explicitly evaluates a bounded change and records its evidence. This document records the user's later approval of the five-phase programme on 2026-11-29. It does not itself authorise paid provider calls, production configuration changes, merging, deployment, or changes to customer-data sharing. Every phase must respect the current V2 design and its Free-tier/privacy gates.
+
+## Live delivery checkpoint — 2026-11-30
+
+- Phase 1 remains closed by explicit owner acceptance of the 11-image pilot limitations.
+- Phase 2's image-preparation component, deterministic variant selectors and benchmark harness exist on PR #133, but **engineering closure is not established**: the production `SalesInvoiceCaptureService` still passes the original upload to Haiku, Gemini and Groq and does not invoke `SalesInvoiceImagePreparation`.
+- The Phase 2 performance-only run has now executed successfully (66/66 sample–variant rows; USD 1.58 reserved exposure; USD 0.079140 returned-usage estimate). It produces no accuracy, exact-match, row-completeness or silent-error evidence.
+- The initial independent review confirms additional PDF, EXIF, provider payload, redaction-test and reviewer-identity gaps. Actual redaction completeness, provider limits/retention terms and runtime compatibility remain unverified.
+- PR #133 remains open/draft; no formal PR review is submitted. Do not start Phase 3 until Phase 2 engineering and its documented evidence gates are met or the product owner explicitly records a changed exit decision.
+- No prompt/schema/effort tuning, validation redesign, UI change, provider-order change, provider flag/configuration change, production change, merge or deployment is authorised by this status update.
 
 ## Owner-approved Phase 1 pilot cohort clarification — 2026-11-29
 
