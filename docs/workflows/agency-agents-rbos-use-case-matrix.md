@@ -20,7 +20,7 @@ The RBOS operating model remains:
 
 This gives RBOS access to useful domain-specific checklists without adding a second execution platform, global installation, paid-provider dependency, or orchestration framework.
 
-**Initial recommendation:** pilot the model on three high-value areas: (1) PR review and minimal-diff discipline, (2) handwritten invoice extraction quality, and (3) tenant-isolation/security review. Expand only when measured results show that the specialist perspective catches something the normal RBOS workflow missed.
+**Initial recommendation:** first pilot a product-level review of RBOS with the Product Manager as lead and Business Strategist as challenger. Then pilot PR review, handwritten invoice extraction quality, and tenant-isolation/security review. Expand only when measured results show that the specialist perspective catches something the normal RBOS workflow missed.
 
 ## 2. What was inspected
 
@@ -77,7 +77,7 @@ The agent names below link to the exact upstream Markdown definition reviewed. �
 
 | RBOS use case | Recommended specialist(s) | Invoke when | Required inputs | Expected output |
 |---|---|---|---|---|
-| Product discovery and feature scope | [Product Manager](https://github.com/msitarzewski/agency-agents/blob/main/product/product-manager.md) + [UX Researcher](https://github.com/msitarzewski/agency-agents/blob/main/design/design-ux-researcher.md) | A new workflow or feature is being considered, or feedback is being translated into scope | Current journey, user feedback, support issues, product constraints, relevant RBOS docs | Problem statement, target user/task, evidence vs assumptions, non-goals, success measures, build/explore/defer recommendation |
+| Product discovery and feature scope | [Product Manager](https://github.com/msitarzewski/agency-agents/blob/main/product/product-manager.md) (lead); add [Business Strategist](https://github.com/msitarzewski/agency-agents/blob/main/specialized/business-strategist.md) for strategic choices or [UX Researcher](https://github.com/msitarzewski/agency-agents/blob/main/design/design-ux-researcher.md) for usability questions | A new capability, major workflow, roadmap priority, target segment, or recurring customer-feedback theme is being considered | Current journey, user feedback, support issues, product context pack, constraints and relevant RBOS docs | Problem statement, target user/task, evidence vs assumptions, requirements gaps, non-goals, success measures, build/explore/defer recommendation |
 | Shopkeeper UX review | [UX Researcher](https://github.com/msitarzewski/agency-agents/blob/main/design/design-ux-researcher.md) + [UI Finish-Gate Reviewer](https://github.com/msitarzewski/agency-agents/blob/main/design/design-ui-finish-gate-reviewer.md) | A screen or connected journey is being designed or reviewed | Screenshots, route and component map, repository UX contract, translations, known user feedback | Prioritised friction findings, product-specific design critique, observable acceptance criteria and missing states |
 | PR correctness and scope review | [Code Reviewer](https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-code-reviewer.md) + [Minimal Change Engineer](https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-minimal-change-engineer.md) | Before merging a meaningful code change or when a regression is suspected | PR diff, base/head SHAs, issue/acceptance criteria, relevant tests and linked docs | Blockers/suggestions/nits, concrete evidence, regression risks, unnecessary scope, minimum safe correction |
 | Backend/API/system design | [Software Architect](https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-software-architect.md) **or** [Backend Architect](https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-backend-architect.md) | A domain boundary, API contract, event flow, persistence strategy, or major technical decision is changing | Current architecture, affected code paths, ADRs, API contracts, operational constraints | Options and trade-offs, boundary analysis, failure modes, migration/rollback implications, ADR-ready recommendation |
@@ -214,7 +214,67 @@ Record:
 
 **Keep/stop rule (proposed):** continue using a specialist only when it repeatedly adds a verified, non-duplicate finding or measurable coverage gain without an unacceptable false-positive rate or extra setup burden. Otherwise remove it from the default matrix. Do not count volume of comments as value.
 
-## 8. Adoption decision
+## 8. Trigger-based activation: how we decide whether to use an agent
+
+**Default:** ChatGPT performs a short task triage first. No specialist is invoked for routine work. If a specialist is useful, choose one lead; add at most one challenger only when the decision spans a second discipline or carries material risk.
+
+### Triage questions
+
+1. Is this a product/business decision, a user-workflow decision, an engineering decision, a security/privacy decision, an AI-quality decision, or a release/evidence decision?
+2. Is the task consequential, ambiguous, cross-functional, repeated, or high-risk enough that a specialist perspective could change the decision?
+3. What exact decision or risk should the specialist evaluate? If there is no clear question, do not invoke one.
+4. Is the relevant evidence available? If not, gather it first or label the review as discovery/hypothesis generation rather than a verdict.
+5. Can one specialist cover the question? Add a challenger only for a distinct concern, not for a second opinion by habit.
+
+### Activation rules
+
+| Trigger / work type | Lead perspective | Add a challenger when | Do not invoke for |
+|---|---|---|---|
+| New feature idea, new workflow, major scope/roadmap decision, recurring customer feedback, onboarding proposition, product trade-off | **Product Manager** | Business Strategist if positioning, segment, differentiation, monetisation or business viability is at stake; UX Researcher if the key uncertainty is shopkeeper behaviour/usability | Routine bug fixes, implementation details, isolated copy corrections or already-approved scope with clear acceptance criteria |
+| Market positioning, target segment, competitor differentiation, business model, expansion or strategic prioritisation | **Business Strategist** | Product Manager to translate strategy into a coherent product/roadmap decision | Ordinary feature refinement or a question answerable from existing RBOS product decisions |
+| Shopkeeper journey, confusing UI, task completion, accessibility/usability friction, field feedback or observed user behaviour | **UX Researcher** | UI Finish-Gate Reviewer for an implemented screen/state review; Product Manager if findings imply a product-scope change | Backend-only changes with no user-facing workflow impact |
+| Multi-step business process, unclear business rules, roles, exceptions, source documents, reconciliation, stock or accounting workflow requirements | **Product Manager using the Business Analysis checklist below** | Relevant domain/security/engineering reviewer only when policy or technical risk requires it | Simple implementation tasks where requirements and invariants are already explicit |
+| API, domain boundary, persistence, eventing or major technical design | Relevant **Software/Backend Architect** | Security or Database specialist when the change crosses those risk boundaries | Small, local code changes within established patterns |
+| Authentication, authorization, tenant context, RLS, file access, secrets or trust boundaries | **Identity & Access Engineer** or **Application Security Engineer** | AI-Generated Code Security Auditor / Security Architect for adversarial challenge | Pure presentation changes with no auth/data boundary impact |
+| Prompt, model, OCR, extraction pipeline, voice intent or AI provider behaviour | **AI Engineer** | Prompt Engineer for prompt/schema changes; Model QA Specialist for benchmark/quality claims; Privacy/Security for data boundary changes | UI-only work that does not change AI behaviour or data handling |
+| Query, schema, migration, index, transaction or locking change | **Database Optimizer** | Identity & Access/Security reviewer when tenant data or RLS is touched | Frontend-only work or query changes with no meaningful data/performance risk |
+| Playwright strategy, flaky end-to-end journey, accessibility or visual acceptance | **Test Automation Engineer**, **Accessibility Auditor**, or **UI Finish-Gate Reviewer** according to the specific question | Evidence Collector / Reality Checker when release claims or evidence completeness are disputed | Routine code changes whose existing tests and acceptance path are clear |
+| Production latency, outage, reliability, resource use or operational alert | **SRE** or **Performance Benchmarker** | Relevant backend/database/AI specialist when evidence points to that subsystem | Feature ideation without an operational/performance concern |
+| Before claiming a high-risk change is ready, visually accepted or release-ready | **Reality Checker** | Evidence Collector if artifact/evidence collection itself is the gap | Every ordinary PR by default; normal CI and review remain mandatory |
+
+### Business-analysis checklist (used by the Product Manager)
+
+For complex shopkeeper/business workflows, the Product Manager should explicitly examine:
+
+- As-is workflow and the proposed to-be workflow, including actors and hand-offs.
+- Business objective, user jobs, triggers, preconditions and completion outcome.
+- Functional requirements, business rules, validation and exception paths.
+- Roles, approvals, reversals, auditability and source-document requirements.
+- Data ownership, state transitions, integrations and downstream effects.
+- Accounting, inventory/WAC, GST and tenant-isolation invariants that must not change.
+- Non-functional requirements: reliability, latency, offline/poor-network behaviour, accessibility, privacy and supportability.
+- Acceptance criteria, unresolved questions, assumptions and evidence needed to validate them.
+
+There is **no separate Business Analyst agent** in the inspected upstream product division. Do not invent or install one. This checklist supplies the BA discipline without duplicating the Product Manager role. If a future business-analysis role is found in upstream or another source, evaluate it against this responsibility before adding it.
+
+### No-agent fast path
+
+Do not invoke Agency Agents when the work is a typo, straightforward copy update, isolated low-risk bug with a known cause, routine refactor within established patterns, mechanical documentation correction, or a task whose scope and acceptance criteria are already settled. ChatGPT still performs normal repository inspection, tests and RBOS workflow checks.
+
+### Product context required for product reviews
+
+Before the first Product Manager review, load the current repository context—not generic memory alone:
+
+1. `docs/product/vision-nongoals-users-jtbd.md` — vision, principles, non-goals, target users and jobs.
+2. `docs/product/market-opportunity-and-product-strategy.md` — target market, positioning, competitor context and strategic hypotheses; distinguish proposed direction from validated evidence.
+3. `docs/product/roadmap.md` — dependency and sequencing intent; verify current implementation separately because the roadmap explicitly warns that historical status can be stale.
+4. `docs/product/assumptions-register.md` and `docs/product/open-questions.md` — unresolved assumptions and questions.
+5. `docs/decisions/product-owner-decisions.md` — authoritative product-owner decisions and their status; never turn an open/deferred item into an approved decision.
+6. Relevant module handover, implementation status, source code, tests, user feedback and pilot evidence for the feature being reviewed.
+
+The Product Manager must separate **verified current behaviour**, **approved product direction**, **proposed ideas**, **open assumptions** and **unvalidated market hypotheses**. It must not infer that a roadmap item is implemented or that a strategic hypothesis is proven. The product owner remains the decision-maker.
+
+## 9. Adoption decision
 
 - **Adopt now:** the selective, read-only, maximum-two-specialist review model.
 - **Pilot first:** PR review, handwritten invoice extraction, and tenant security.
@@ -222,7 +282,7 @@ Record:
 - **Do not claim yet:** measured quality improvement. The use cases and candidate instructions have been mapped; the three value pilots still need to be run and scored.
 - **Revisit later:** finance/reconciliation, retailer returns, purchase workflows, voice, Cloud Run FinOps, and PDF-specific roles only when those work items are actively in scope.
 
-## 9. References
+## 10. References
 
 ### Agency Agents upstream
 - [Repository and README](https://github.com/msitarzewski/agency-agents)
